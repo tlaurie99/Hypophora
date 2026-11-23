@@ -63,6 +63,17 @@ def test_end_to_end_tiny_run(monkeypatch):   # ~1 min
     assert len(list((d / "trajectories").glob("ep_*.parquet"))) == 5
     lines = [json.loads(x) for x in (d / "metrics.jsonl").read_text().splitlines()]
     assert {m["stage"] for m in lines} == {"navigation", "touchdown"}
+    # RecurrentPPO + obs-only VecNormalize (train config 2026-11-23): per-update diagnostics and feature probes logged,
+    # obs stats saved beside every checkpoint
+    assert s["algo"] == "recurrent_ppo"
+    for m in lines:
+        dg = m["ppo_diag"]
+        assert dg["n_updates"] >= 1
+        for k in ("approx_kl", "clip_fraction", "explained_variance", "entropy_loss", "approx_kl_max",
+                  "pi_feature_rank", "vf_feature_rank", "pi_dormant_frac", "vf_dormant_frac"):
+            assert k in dg, k
+    for z in (d / "checkpoints").glob("*.zip"):
+        assert z.with_suffix(".vecnormalize.pkl").exists(), z.name
     # best eval flight per stage (dashboard): parquet with per-tick reward terms + json meta
     for st in ("navigation", "touchdown"):
         meta = json.loads((d / "trajectories" / "best" / f"{st}.json").read_text())
@@ -125,3 +136,36 @@ def test_watchdog_navigation_stall_alerts_are_info_once():
     early = Watchdog().check(dict(base, timesteps=600_000, stage_steps=500_000,
                                   window={"controlled_contact_rate": 0.9, "controlled_arrival_rate": 0.0, "flight_time_s": 90.0}))
     assert not [e for e in early if e["kind"].startswith("nav_")]                                   # too early to judge
+
+
+def test_end_to_end_tiny_run_mlp_ppo(monkeypatch):   # ~1 min: algo "ppo" (MLP) without obs normalisation still works
+    orig = T.Trainer.__init__
+
+    def init(self, args):
+        orig(self, args)
+        self.cfg["ppo"]["algo"] = "ppo"
+        self.cfg["ppo"]["normalize_obs"] = False
+
+    monkeypatch.setattr(T.Trainer, "__init__", init)
+    rid = "_pytest-train-mlp"
+    shutil.rmtree(run_dir(rid), ignore_errors=True)
+    monkeypatch.setattr("sys.argv", ["train", "--episode", "us1549", "--variant", "hudson", "--fairness", "nodelay",
+                                     "--run-id", rid, "--n-envs", "1", "--stage-max-steps", "1024"])
+    T.main()
+    d = run_dir(rid)
+    s = json.loads((d / "eval_summary.json").read_text())
+    assert s["algo"] == "ppo"
+    lines = [json.loads(x) for x in (d / "metrics.jsonl").read_text().splitlines()]
+    assert all("pi_feature_rank" in m["ppo_diag"] and "approx_kl" in m["ppo_diag"] for m in lines)
+    assert not list((d / "checkpoints").glob("*.vecnormalize.pkl"))
+    shutil.rmtree(d, ignore_errors=True)
+
+
+def test_policy_health_probes():
+    import numpy as np
+    from rl_utils.policy_health import dormant_fraction, effective_rank
+    rng = np.random.default_rng(0)
+    assert effective_rank(rng.normal(size=(500, 8)) @ rng.normal(size=(8, 64))) <= 8      # rank-8 features
+    assert effective_rank(rng.normal(size=(500, 64))) > 40
+    h = rng.normal(size=(200, 10)); h[:, :3] = 0.0
+    assert abs(dormant_fraction([h]) - 0.3) < 1e-9

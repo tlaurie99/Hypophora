@@ -16,7 +16,9 @@ What it does
   norm_reward=False) -- rewards are NOT normalised (the reward spec's invariants are on raw returns). Running stats are
   frozen-applied to eval episodes and saved next to every checkpoint as <name>.vecnormalize.pkl.
   PPO update diagnostics (approx_kl, clip_fraction, explained_variance, entropy_loss, value_loss, std) from every
-  gradient update are aggregated per eval chunk into metrics.jsonl `ppo_diag` (dashboard Training tab checklist).
+  gradient update are aggregated per eval chunk into metrics.jsonl `ppo_diag` (dashboard Training tab checklist),
+  with the representation probes of rl_utils/policy_health.py (actor/critic feature rank, dormant and saturated
+  unit fractions) measured on the last rollout of the chunk.
   Each stage advances on the reward spec's `advance_when` rules over the last N training episodes (plus the eval-seed
   confirmation for the shared stages), on a plateau (stages 3-4), or when its step limit is reached. Every stage change
   and its reason is recorded in stage_history.json.
@@ -331,10 +333,11 @@ DIAG_KEYS = ("approx_kl", "clip_fraction", "explained_variance", "entropy_loss",
 
 
 def attach_diag_logger(model) -> list:
-    """Route SB3's logger into a list of per-update dicts {key: value} (train/* keys only). Idempotent per model."""
-    if getattr(model, "_diag_rows", None) is not None:
-        return model._diag_rows
+    """Route SB3's logger into a list of per-update dicts {key: value} (train/* keys only). The list lives on the
+    logger object (SB3 never saves the logger into checkpoints), so calling it again for the same model reuses it."""
     from stable_baselines3.common.logger import KVWriter, Logger
+    if getattr(model, "_custom_logger", False) and hasattr(model.logger, "_diag_rows"):
+        return model.logger._diag_rows
     rows: list[dict] = []
 
     class _Capture(KVWriter):
@@ -349,9 +352,28 @@ def attach_diag_logger(model) -> list:
         def close(self):
             pass
 
-    model.set_logger(Logger(folder=None, output_formats=[_Capture()]))
-    model._diag_rows = rows
+    lg = Logger(folder=None, output_formats=[_Capture()])
+    lg._diag_rows = rows
+    model.set_logger(lg)
     return rows
+
+
+def ProbeCallback(probe):
+    """Capture actor/critic hidden activations during rollout collection only (the checkpoint's own weights, the
+    on-policy states), not inside the PPO minibatch updates."""
+    from stable_baselines3.common.callbacks import BaseCallback
+
+    class _CB(BaseCallback):
+        def _on_rollout_start(self) -> None:
+            probe.capturing = True
+
+        def _on_rollout_end(self) -> None:
+            probe.capturing = False
+
+        def _on_step(self) -> bool:
+            return True
+
+    return _CB()
 
 
 def summarise_diag(rows: list[dict]) -> dict:
@@ -433,6 +455,7 @@ class Trainer:
         self._eval_envs: dict = {}
         self.t_start = time.time()
         self.best_eval: dict | None = None
+        self._probes: dict = {}                       # id(model) -> FeatureProbe (rl_utils/policy_health.py)
         self._best_traj_ret: dict[str, float] = {}   # stage -> best eval return so far (dashboard best-flight chart)
 
         import torch
@@ -539,11 +562,17 @@ class Trainer:
         from stable_baselines3.common.vec_env import VecNormalize
         self._obs_norm = venv if isinstance(venv, VecNormalize) else None
         diag_rows = attach_diag_logger(model)
+        from rl_utils.policy_health import FeatureProbe
+        from stable_baselines3.common.callbacks import CallbackList
+        probe = self._probes.get(id(model))
+        if probe is None:
+            probe = self._probes[id(model)] = FeatureProbe(model)
         venv.env_method("set_stage", stage)
         model._last_obs = venv.reset()
         model._last_episode_starts = np.ones((venv.num_envs,), dtype=bool)   # recurrent: zeroes the LSTM state on the next step
         window = collections.deque(maxlen=int(self.cfg["eval"]["window_episodes"]))
         cb = StageCallback(window)
+        cbs = CallbackList([cb, ProbeCallback(probe)])
         start, t0 = model.num_timesteps, time.time()
         best, since, reason, crit = -math.inf, 0, None, []
         log_std_init = float(self.cfg["ppo"]["log_std_init"])
@@ -554,9 +583,11 @@ class Trainer:
             chunk = int(min(every, max(max_steps - (model.num_timesteps - start), 1)))
             t_chunk = time.time()
             n_diag = len(diag_rows)
-            model.learn(total_timesteps=chunk, reset_num_timesteps=False, callback=cb, progress_bar=False)
+            model.learn(total_timesteps=chunk, reset_num_timesteps=False, callback=cbs, progress_bar=False)
             model.logger.dump(model.num_timesteps)      # flush the last update's train/* values into diag_rows
             diag = summarise_diag(diag_rows[n_diag:])
+            diag.update(probe.summary())                 # feature rank, dormant / saturated units (last rollout)
+            probe.clear()
             del diag_rows[:-1]                             # keep memory flat over a 25M-step run
             fps = (model.num_timesteps - start) / max(time.time() - t0, 1e-6)
             chunk_fps = chunk / max(time.time() - t_chunk, 1e-6)
