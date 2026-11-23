@@ -11,6 +11,7 @@ API (all JSON):
   /api/state                      overview: runs (status, latest metrics, progress, ETA), shared stages, cost, configs
   /api/metrics?src=<src>          metrics.jsonl lines of a run (src = run id) or of the shared stages (src = "_shared")
   /api/events?src=<src>           watchdog events.jsonl
+  /api/diag?src=<src>             PPO update diagnostics reconstructed from checkpoints (ppo_diag_backfill.jsonl, tools/backfill_ppo_diag.py)
   /api/traj_index                 available eval trajectories: [{src, stage, seeds}]  (stage "final" = end of run)
   /api/traj?src=&stage=&seed=     one eval flight: {"columns": {name: [values]}} (state subset + reward per term)
   /api/fdr                        Sully's FDR track (ground truth), 1 Hz, t >= 0
@@ -553,6 +554,9 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/metrics":
                 d = src_dir(q.get("src", ""))
                 return self._json({"lines": _clean(_jsonl(d / "metrics.jsonl")) if d else []})
+            if u.path == "/api/diag":
+                d = src_dir(q.get("src", ""))
+                return self._json({"lines": _clean(_jsonl(d / "ppo_diag_backfill.jsonl")) if d else []})
             if u.path == "/api/events":
                 d = src_dir(q.get("src", ""))
                 return self._json({"events": _jsonl(d / "events.jsonl") if d else []})
