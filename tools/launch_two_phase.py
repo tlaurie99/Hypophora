@@ -2,6 +2,7 @@
 
     python tools/launch_two_phase.py            # dry run: checks only, changes nothing
     python tools/launch_two_phase.py --go       # archive, fast-forward main, open the reward gate
+    python tools/launch_two_phase.py --branch recurrent-ppo --label two-phase-mlp-v2.4 --go   # later rounds
 
 Steps (review B launch procedure, 2026-11-23):
   1. Refuse unless every live run is done/failed, no trainer process is alive and the watcher is stopped.
@@ -86,17 +87,19 @@ def checks() -> list[str]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--go", action="store_true", help="do it (default: dry run)")
+    ap.add_argument("--branch", default="two-phase", help="branch to merge into main (ff-only or merge commit)")
+    ap.add_argument("--label", default=LABEL, help="archive folder label for the runs being replaced")
     a = ap.parse_args()
     errs = checks()
     for e in errs:
         print("BLOCKED:", e)
     if errs:
         sys.exit(1)
-    dest = MAIN / "runs" / "_archive" / f"{dt.date.today().isoformat()}_{LABEL}"
+    dest = MAIN / "runs" / "_archive" / f"{dt.date.today().isoformat()}_{a.label}"
     shared = [d for d in (MAIN / "runs" / "_shared").glob(f"{EP}-s*") if d.is_dir()]
     print("checks OK")
     print(f"would archive {len(list((MAIN / 'runs').glob(f'{EP}-*')))} run dirs + {len(shared)} shared dir(s) -> {dest}")
-    print("would run: git merge --ff-only two-phase (in the main checkout), then fork the graph to gate_reward")
+    print(f"would run: git merge {a.branch} (in the main checkout), then fork the graph to gate_reward")
     if not a.go:
         print("dry run; rerun with --go")
         return
@@ -105,7 +108,7 @@ def main() -> None:
         shutil.move(str(d), str(dest / d.name))
     for d in shared:
         shutil.move(str(d), str(dest / f"_shared_{d.name}"))
-    subprocess.run(["git", "-C", str(MAIN), "merge", "--ff-only", "two-phase"], check=True)
+    subprocess.run(["git", "-C", str(MAIN), "merge", "--no-edit", a.branch], check=True)
     py = MAIN / ".venv" / "Scripts" / "python.exe"
     subprocess.run([str(py), "-c", FORK], cwd=str(MAIN), check=True)
     print("\nReady. Approve reward v2.4 and launch six two-phase runs (from the main checkout):")
