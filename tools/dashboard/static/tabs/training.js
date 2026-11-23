@@ -599,11 +599,17 @@
   function collapseOrder(rows, L) {
     const first = (c) => { const i = rows.findIndex((r, k) => { const L2 = levelOf(c, c.val(rows, k)); return L2 && L2 !== "good"; }); return i < 0 ? null : rows[i].timesteps; };
     const tRank = first(DIAG_CHECKS.find((c) => c.id === "rank")), tKl = first(DIAG_CHECKS.find((c) => c.id === "kl"));
+    // the success / arrival rates swing a lot eval-to-eval: smooth over 5 evals (250k steps), take the run's overall
+    // peak, and the fall is the first point after that peak below half of it
     let tFall = null, what = null;
     for (const [name, get] of [["success rate", (l) => l.success_rate], ["arrival rate", (l) => (l.window || {}).controlled_arrival_rate]]) {
-      let peak = 0;
-      for (const l of L) { const v = get(l); if (v == null) continue; if (v > peak) peak = v; else if (peak >= 0.10 && v < 0.5 * peak) { tFall = l.timesteps; what = `${name} fell below half its ${fmt.pct(peak)} peak`; break; } }
-      if (tFall != null) break;
+      const P = L.filter((l) => get(l) != null);
+      const sm = P.map((_, i) => { const w = P.slice(Math.max(0, i - 4), i + 1).map(get); return w.reduce((a, b) => a + b, 0) / w.length; });
+      if (!sm.length) continue;
+      const ip = sm.indexOf(Math.max(...sm)), peak = sm[ip];
+      if (peak < 0.10) continue;
+      const k = sm.findIndex((v, i) => i > ip && v < 0.5 * peak);
+      if (k >= 0) { tFall = P[k].timesteps; what = `${name} (5-eval mean) fell below half its ${fmt.pct(peak)} peak (at ${fmt.steps(P[ip].timesteps)})`; break; }
     }
     if (tFall == null) {
       const R = L.filter((l) => l.ep_reward_mean != null);
@@ -674,9 +680,16 @@
       else if (c.id === "clip") Object.assign(opt, { yMin: 0, sMax: 0.6, rate: true, thresholds: thr(c) });
       else if (c.id === "kl") Object.assign(opt, { yMin: 0, sMax: 0.06, yFmt: (v) => fmt.num(v, 3), thresholds: thr(c) });
       const pr = d.kind === "replay" ? 3 : 0;
-      const ds = c.series
+      // the other cells, faint, behind the focused one (all cells tend to look alike on their own)
+      const others = state.runs.filter((r) => r.n_lines && r.run_id !== focus).map((r) => {
+        const rr = diagOf(r.run_id).rows, get = c.series ? (x) => c.series[0][1](x) : null;
+        const pts2 = rr.map((x, i) => ({ x: x.timesteps, y: get ? get(x) : (c.plot || c.val)(rr, i) })).filter((q) => q.y != null && isFinite(q.y));
+        return { ...cellDs(r, pts2, true), borderWidth: 1, pointRadius: 0, order: 2, label: `${App.cellLabel(r)} (other)` };
+      });
+      const ds0 = c.series
         ? c.series.map(([label, get, cvar, bd]) => ({ ...single(label, rows.map((r) => ({ x: r.timesteps, y: get(r) })).filter((p) => p.y != null && isFinite(p.y)), cvar ? colors.css(cvar) : color), borderDash: bd, pointRadius: pr }))
         : [{ ...single(c.chartTitle, data, color), borderDash: dash, pointRadius: pr }];
+      const ds = ds0.map((x) => ({ ...x, order: 1 })).concat(others);   // lower order is drawn on top
       if (c.series && !c.opt.thresholds && c.id === "dead") opt.thresholds = thr(c);
       lineChart(root.querySelector(`#tr-dg-${c.id}`), ds, opt);
       const a = assess(c, rows);
