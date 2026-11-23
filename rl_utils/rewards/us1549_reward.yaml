@@ -10,7 +10,7 @@
 # Helpers: clip(x,lo,hi), interp(x,xs,ys) (piecewise linear, clamped at the ends), exp, sqrt, abs, max, min, bool.
 
 spec: us1549_reward
-version: 2.3   # v2.3 (2026-11-22): 3D FAP -> touchdown progress reward, see changes_v2_3. v2.2: single goal per cell, see changes_v2_2. v2 (reward designer, after attempt 1) + v2.1 fixes from the adversarial code review (see changes_after_review)
+version: 2.4   # v2.4 (2026-11-23, branch two-phase): stabilising bonuses in navigation for the two-phase curriculum, see changes_v2_4. v2.3 (2026-11-22): 3D FAP -> touchdown progress reward, see changes_v2_3. v2.2: single goal per cell, see changes_v2_2. v2 (reward designer, after attempt 1) + v2.1 fixes from the adversarial code review (see changes_after_review)
 env_spec: rl_utils/envs/us1549_env_spec.yaml
 scenario: scenario/us1549/scenario.yaml
 
@@ -31,6 +31,10 @@ changes_v2_3:   # 2026-11-22, after attempt 3 (25M/cell; only hudson-nodelay rea
   - "R2-A3 (review round 2, low) the settlement applies to every controlled outcome with score > 0, scaled by the score (overrun / hard landing), not only to success."
   - "R2-A2 (review round 2, low, ACCEPTED EXCEPTION to F4/I5): progress is paid along the way and discounted, so a goal success that arrives sooner is worth slightly more (hudson nav 2.55 at 100 s vs 2.45 at 205 s). Inside the 190-220 kt band the pull is ~0.02-0.05, the same order as the band/survival cost; not material. I5 runs with constant aims."
   - "R-B1..B3 (review, low) FAP gate latches only between the FAP and the touchdown point; observed 3D aim distance uses the noisy AGL; best-flight files written atomically, never fatal."
+changes_v2_4:   # 2026-11-23, branch two-phase (human decision): the shared control + energy stages are dropped; each cell trains navigation -> touchdown from a fresh policy.
+  - "T1 navigation: wings_level_bonus 0.25 and calm_rates_bonus 0.25 (were 0). A 500k-step smoke run (LGA, fresh policy, v2.3 weights) reached only 32-51 % full-length flights, vs 98 % by 266k in the old control stage, which had these bonuses at 1.5 / 1.0. Small weights: a 25 deg-bank turn held for 60 s costs <= 0.25 x 60/211.6 = 0.07, against 2 x 1.25 for progress_goal."
+  - "T2 navigation: target_reached_terminal 2.0 -> 2.5 so I8 still holds with the extra 0.5 of per-time bonus: 2.5 + 1.5 + 1.5 + 1.0 + 0.25 + 0.25 = 7.0 < W_T 5 + 2.5 = 7.5."
+  - "T3 touchdown unchanged (it starts from the navigation policy)."
 changes_v2_2:   # 2026-11-22, after attempt 2 (0-16 % target arrival in every cell). Applied by the orchestrating session; human decisions.
   - "G1 target_distance_m / target_heading_err_deg / target_cross_track_m / glide_margin_m now refer to ONE goal per cell (hudson: Sully's aim point, lga: runway 13, teb: runway 19; variant yaml target.goal_runway) instead of the NEAREST threshold. The nearest threshold switched mid-flight, could be the far end of a runway facing the wrong way (teb 1/19 are the two ends of one strip), and disagreed with the observation's close-in channels. phi_dist / phi_align / phi_glide therefore stay fixed potentials of the state (policy invariance unchanged)."
   - "G2 target_reached_terminal and the outcome score are unchanged: landing on ANY listed runway still succeeds."
@@ -204,7 +208,7 @@ parameters:
   sideslip_onset:     {value: 5.0,    unit: deg, tag: "[A]", src: "Sully touchdown sideslip was 2.2 deg (S2)"}
   smooth_scale:       {value: 0.5,    unit: "-", tag: "[A]", src: "(dPitch^2 + dRoll^2) at which the chatter penalty saturates"}
   flap_event_penalty: {value: 0.05,   unit: reward, tag: "[A]", src: "per flap detent change; the real crew changed flaps once (S2)"}
-  wings_sigma_deg:    {value: 15.0,   unit: deg, tag: "[A]", src: "width of the wings-level bonus (stages 1-2 only)"}
+  wings_sigma_deg:    {value: 15.0,   unit: deg, tag: "[A]", src: "width of the wings-level bonus (stages 1-2; small weight in navigation since v2.4)"}
   calm_roll_rate:     {value: 10.0,   unit: deg/s, tag: "[A]", src: "calm-rates bonus width"}
   calm_pitch_rate:    {value: 4.0,    unit: deg/s, tag: "[A]", src: "calm-rates bonus width"}
   # --- energy
@@ -431,9 +435,11 @@ stages:
       glide_speed_band: 1.0
       phi_glide: 1.5
       phi_dist: 0.0              # v2.3: replaced by progress_goal (a Phi(terminal)=0 potential nets zero for every flight)
-      progress_goal: 1.25        # v2.3: max total 2 x 1.25 = 2.5 (two segments); I8: 2.5 + 1.5 + 1.5 + 1.0 = 6.5 < 7
+      progress_goal: 1.25        # v2.3: max total 2 x 1.25 = 2.5 (two segments); I8 (v2.4): 2.5 + 1.5 + 1.5 + 1.0 + 0.25 + 0.25 = 7.0 < 7.5
       phi_align: 1.5
-      target_reached_terminal: 2.0
+      wings_level_bonus: 0.25    # v2.4 (two-phase): fresh policy needs a stable-flight gradient; small so turns stay cheap
+      calm_rates_bonus: 0.25     # v2.4 (two-phase)
+      target_reached_terminal: 2.5   # v2.4: 2.0 -> 2.5 keeps I8 with the bonuses above
     terms:
       phi_dist:
         type: potential
@@ -675,7 +681,7 @@ invariants:   # verified numerically by the reference self-check (rl_utils/rewar
   - "[I5] Ladders (ideal flight of length t = 10..211.6 s, then an uncontrolled / controlled-off-target / ideal-success ending), every stage and variant: the return is STRICTLY INCREASING in t, undiscounted and discounted (gamma 0.998 per decision, 2 env steps per decision). An uncontrolled ending is strictly worse than a controlled off-target ending of the same length  (_ladder_checks)"
   - "[I6] Scripted episodes, every stage x variant x fairness (nodelay, delay35): full nose-down dive scores STRICTLY BELOW zero input and strictly below 0, undiscounted AND discounted  (_env_checks)"
   - "[I7] The stage-1 and stage-2 advance rules REJECT the dive and the nose-up policy; a 14 s dive counts as neither a controlled contact nor a full flight; the zero-input glide counts as a full flight in hudson; the 205-kt speed hold meets the flight-length rule  (_env_checks)"
-  - "[I8] Max non-terminal gain in stage 3 (potentials 2.5+1.5+1.5 + band 1.0 = 6.5) < min success terminal (W_T 5 + target_reached 2 = 7); stage 4: 3.5 < 10  (_budget_checks)"
+  - "[I8] Max non-terminal gain in stage 3 (progress 2.5 + potentials 1.5+1.5 + band 1.0 + wings 0.25 + calm 0.25 = 7.0) < min success terminal (W_T 5 + target_reached 2.5 = 7.5); stage 4: 3.5 < 10  (_budget_checks)"
   - "[I9] All dense terms evaluate to finite numbers over scripted episodes in all 3 variants; variant gate numbers equal the env's `limits`; P.crash_vs_fpm / P.crash_roll_deg equal the env's; gamma_decision / action_repeat equal the trainer config; every advance-rule metric is defined in episode_metrics  (_consistency_checks, _static_checks)"
   - "[I10] On the zero-input flight no single term exceeds 80 % of sum |terms| in any stage (Watchdog term_dominance threshold)  (_env_checks)"
 

@@ -455,7 +455,10 @@ def _budget_checks(spec: dict) -> list[str]:
     # shaping can never out-pay a success at equal flight time
     for sn in ("navigation", "touchdown"):
         st = spec["stages"][sn]
-        gain = sum(abs(st["active_weights"].get(k, 0.0)) for k in ("phi_dist", "phi_align", "phi_glide", "glide_speed_band"))
+        # v2.4: every potential and every per-time bonus except survival (paired with the penalties by I3; the
+        # flight-length trade-off it creates is checked by I11), not a fixed list, so a newly enabled bonus is counted.
+        gain = sum(abs(w) for k, w in st["active_weights"].items()
+                   if defs[k]["type"] == "potential" or (defs[k]["type"] == "bonus" and k != "survival"))
         gain += sum(abs(w) * float(defs[k].get("max_total_per_weight", 1.0)) for k, w in st["active_weights"].items()
                     if defs[k]["type"] == "progress")
         floor = st["terminals"]["W_T"] + st["active_weights"].get("target_reached_terminal", 0.0)
