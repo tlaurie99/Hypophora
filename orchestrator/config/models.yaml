@@ -1,0 +1,39 @@
+# Model tiers. Each graph node maps to a tier; swap models here without touching code.
+# Prices are USD per 1M tokens (used by the cost log). Cache writes bill at 1.25x input.
+tiers:
+  frontier:
+    provider: anthropic                # needs ANTHROPIC_API_KEY
+    model: claude-sonnet-5-5           # switch env_builder to claude-opus-5-5 if Sonnet struggles
+    max_tokens: 64000                # streaming; includes adaptive thinking
+    prices: {input: 2.00, output: 10.00, cache_read: 0.20}
+  local:
+    provider: openai_compatible
+    base_url: http://localhost:11434/v1
+    api_key: ollama
+    model: qwen3:8b                    # `ollama pull qwen3:8b`; ~7-8B Q4 fits 8 GB VRAM
+    prices: {input: 0, output: 0, cache_read: 0}
+  ollama_cloud:
+    provider: openai_compatible
+    base_url: http://localhost:11434/v1
+    api_key: ollama
+    model: deepseek-v4.1-flash:cloud   # runs on Ollama's servers; billed by Ollama, not tracked here
+    prices: {input: 0, output: 0, cache_read: 0}
+  cloud_open:                          # RunPod / hosted open model - deferred until needed
+    provider: openai_compatible
+    base_url_env: CLOUD_OPEN_BASE_URL
+    api_key_env: CLOUD_OPEN_API_KEY
+    model: TBD
+    prices: {input: 0, output: 0, cache_read: 0}
+
+nodes:                                 # all-Claude for Episode 1; compare costs before switching
+  research_questions: frontier
+  research_compile: frontier
+  env_builder: frontier
+  reward_designer: frontier
+  diagnose: frontier
+  storyteller: frontier
+  video_planner: frontier
+
+training:
+  max_concurrent_runs: 6               # 2026-11-22: all 6 cells launch at once (5 wait on the shared stages), so no overnight chaining is needed and a held anomaly cannot strand later cells. ~1 GB per run (1 BLAS thread/process), 31 GB RAM, 32 threads
+  n_envs: 4

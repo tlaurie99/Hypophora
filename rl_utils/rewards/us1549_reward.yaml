@@ -1,0 +1,689 @@
+# rl_utils/rewards/us1549_reward.yaml -- RewardDesigner output for episode us1549, VERSION 2 (redesign after training attempt 1).
+# Human-readable companion: rl_utils/rewards/us1549_reward_summary.md   (section "What changed after attempt 1 and why")
+# Reference evaluator + self-check: rl_utils/rewards/us1549_reward.py  (python -m rl_utils.rewards.us1549_reward)
+#
+# PROVENANCE TAGS on every number:  [V] verified in a primary source (see `sources`)   [A] design ASSUMPTION (not a fact)
+#                                   [env] taken from env code/spec (itself [A] unless noted)   TODO = unknown, not invented
+#
+# FORMULA LANGUAGE: Python expressions. Bare names = keys of info["reward_inputs"] (units in `inputs`), P.<x> = `parameters`,
+# V.<x> = the active variant's `params`, prev_* / t_contact_s = wrapper memory, `uncontrolled` and `tau` = `derived` (below).
+# Helpers: clip(x,lo,hi), interp(x,xs,ys) (piecewise linear, clamped at the ends), exp, sqrt, abs, max, min, bool.
+
+spec: us1549_reward
+version: 2.3   # v2.3 (2026-11-22): 3D FAP -> touchdown progress reward, see changes_v2_3. v2.2: single goal per cell, see changes_v2_2. v2 (reward designer, after attempt 1) + v2.1 fixes from the adversarial code review (see changes_after_review)
+env_spec: rl_utils/envs/us1549_env_spec.yaml
+scenario: scenario/us1549/scenario.yaml
+
+fairness_note: >
+  The reward is IDENTICAL for fairness=nodelay and fairness=delay35 (and for every seed). The only independent variable of the
+  3x2 matrix is therefore the human-factors wrapper, never the reward. In delay35 the replayed 35 s are not rewarded (reset() runs
+  them before the first agent step).
+
+changes_v2_3:   # 2026-11-22, after attempt 3 (25M/cell; only hudson-nodelay reached its goal; no landings). Human decisions.
+  - "P1 progress_goal (new term type 'progress') replaces phi_dist in stages 3-4. Diagnosis: with Phi(terminal)=0 every potential pays the same discounted total to EVERY flight (policy invariance), so it carried no net 'get closer' signal; lga-nodelay started 7 km from runway 13 with 6.6 km of spare glide and flew away to 20 km. Progress pays w*(C_t - C_{t-1}) with no settlement, so the episode keeps what it gained."
+  - "P2 Two 3D aims (human decision): the final-approach point (goal centreline, 3 km before touchdown, 600 ft AGL), then -- once its gate is passed (within 1.5 km of the centreline, heading within 90 deg of the landing direction; latched) -- the touchdown point (runway threshold + 300 m on the surface; hudson: Sully's aim point). C = 0.6 * linear(15 km) + 0.4 * exp(-d/1.5 km)."
+  - "P3 target_reached_terminal kept in the touchdown stage (weight 2): hudson-nodelay arrived 97 % early in touchdown and then unlearned it."
+  - "P4 env observation: + goal_phase, aim_distance_km (3D), aim_bearing_rel_deg, aim_height_err_ft (obs 83 -> 87)."
+  - "P5 budget checks count a progress term at 2w (two segments): uncontrolled penalty C >= sum of potentials + 2w; I8 gain includes 2w."
+  - "R-A1 (review, high) a controlled SUCCESS settles progress_goal to its maximum ((1 - C0) + (1 - C(3005.6 m))), paid on the outcome step: under discounting a no-progress success (hudson upriver, a non-goal runway) otherwise lost to a full-progress off-target contact (I11 margin -0.09..-0.27). New self-check I12a exercises a MOVING aim."
+  - "R-A2 (review, high) close_D0_m 15 -> 30 km: teb-nodelay started beyond 15 km, so the linear part was saturated and flying away cost nothing."
+  - "R-A3 (review, medium) navigation uncontrolled penalty 6 -> 7; new self-check I12b: an uncontrolled ending at the aim (full progress) is worse than a no-progress controlled ending far away, discounted, same or later time."
+  - "R2-A3 (review round 2, low) the settlement applies to every controlled outcome with score > 0, scaled by the score (overrun / hard landing), not only to success."
+  - "R2-A2 (review round 2, low, ACCEPTED EXCEPTION to F4/I5): progress is paid along the way and discounted, so a goal success that arrives sooner is worth slightly more (hudson nav 2.55 at 100 s vs 2.45 at 205 s). Inside the 190-220 kt band the pull is ~0.02-0.05, the same order as the band/survival cost; not material. I5 runs with constant aims."
+  - "R-B1..B3 (review, low) FAP gate latches only between the FAP and the touchdown point; observed 3D aim distance uses the noisy AGL; best-flight files written atomically, never fatal."
+changes_v2_2:   # 2026-11-22, after attempt 2 (0-16 % target arrival in every cell). Applied by the orchestrating session; human decisions.
+  - "G1 target_distance_m / target_heading_err_deg / target_cross_track_m / glide_margin_m now refer to ONE goal per cell (hudson: Sully's aim point, lga: runway 13, teb: runway 19; variant yaml target.goal_runway) instead of the NEAREST threshold. The nearest threshold switched mid-flight, could be the far end of a runway facing the wrong way (teb 1/19 are the two ends of one strip), and disagreed with the observation's close-in channels. phi_dist / phi_align / phi_glide therefore stay fixed potentials of the state (policy invariance unchanged)."
+  - "G2 target_reached_terminal and the outcome score are unchanged: landing on ANY listed runway still succeeds."
+  - "G3 env observation: +5 goal features (distance 0-20 km, bearing, heading error, cross-track +-3 km, glide margin +-10 km); trainer close-in copies now use the goal. Obs 78 -> 83 (+2 close-in)."
+  - "G4 trainer: plateau stop OFF for stages 3-4 (attempt 2 was cut at 2.0M / ~4M); per-cell budget 25M (human decision)."
+changes_after_review:   # v2.1, 2026-11-21, adversarial code review (reviewer A = RL, reviewer B = env). Applied by the orchestrating session, not the RewardDesigner.
+  - "R1 (A1, critical) survival, and every other positive per-second bonus, is paid only while time_s <= P.survival_cap_s (240 s). With the old flap aero, 'flaps out, ride the 450 s timeout' beat every clean policy; the aero itself was also fixed (env, review B1)."
+  - "R2 (A3, high) stages 3-4: survival 6 -> 2 and the six envelope penalties scaled by 1/3 (sum 2.0; I3 still holds). At 6.0 a long gentle off-target flight out-earned (discounted) a success landed before ~120 s; now a success at 60 s beats an off-target contact at 240 s (I11)."
+  - "R3 (A2, high) stage 2: v_glide_decay 20 -> 3 kt and glide_speed_band 2 -> 3, so the reward optimum of a speed sweep lies inside the 190-220 kt band the advance rule demands (regression test rl_utils/tests/test_reward_exploits.py)."
+  - "R4 (A9, medium) phi_glide off in the SHARED energy stage (it only knew the Hudson aim point); still on in stages 3-4."
+  - "R5 (A7, medium) tau is evaluated at the payout step (outcome time), not the contact time, so runway successes are not discounted across the ~20 s rollout."
+  - "R7 (found by the new I11 check) Phi(terminal) = 0: the remaining potential is settled on the first contact step (or the outcome step without contact) and the potential is closed afterwards. Total discounted shaping = -w*Phi_0 for every policy (policy-invariant shaping, Ng et al. 1999). v2 froze Phi at contact, so with gamma_shape < 1 a constant negative Phi paid (1-gamma)|Phi| per step and a long off-target flight out-earned an earlier success."
+  - "R8 (found by the new I11 check) uncontrolled_ending_penalty x tau_late = max(1, gamma^((T_nom - t)/decision_dt)): full face value before T_nom (an early crash stays up to 7x worse, discounted), and a constant discounted cost after T_nom, so postponing an uncontrolled ending (e.g. riding the 450 s timeout) no longer shrinks it."
+  - "R9 (N4, low) energy (shared) stage W_T 1 -> 0: its outcome score was the Hudson ditching score only."
+  - "R6 (A6, medium) stage rules: a rule FAILS when fewer than 95 % of the window's episodes define its metric (train.check_criteria and check_rules), instead of silently averaging the defined ones."
+changes_after_attempt1:   # why version 1 was rejected (runs/_archive/2026-11-21_attempt1_dive-hack/DIAGNOSIS.md) and what v2 does
+  cause: >
+    v1 paid loc_free_terminal = +3 for ANY surface contact that was not an overload/overspeed/timeout, including a vertical dive.
+    With the trainer's discount (gamma 0.998 per decision, 2 env steps of 0.1 s per decision) +3 collected at 14 s is worth 0.87 of
+    its face value and +3 collected at 211 s only 0.12, so the earliest possible contact maximised return. The per-time bonuses
+    (<= 1.5 per nominal episode) could not compete, and the spec's claim "never makes an early crash attractive" was false under discounting.
+  fixes:
+    - "F1 loc_free_terminal is DELETED. Stages 1-2 pay NO positive terminal for touching the surface."
+    - "F2 Explicit survival term (core, every stage): +6.0 per nominal episode, paid per step while airborne. Weight = sum of all time-scaled penalty weights, so an airborne step is NEVER net negative (no incentive to die to stop penalties)."
+    - "F3 Uncontrolled endings (severe contact: sink > 1500 fpm or |roll| > 30 deg; overload; overspeed; divergence; timeout; structural contact) pay a NEGATIVE terminal -C x severity (C = 3 / 3 / 6 / 10 in stages 1 / 2 / 3 / 4; severity 1.0..1.5 grows with the impact sink rate), NOT time-scaled, so under discounting an early one is up to 7x worse than a late one."
+    - "F4 Every POSITIVE terminal (outcome score, quality bonus, target_reached) is paid only for a controlled ending and is TIME-NEUTRAL: multiplied by tau = gamma^((T_nom - t_contact)/0.2 s), so its discounted value is the same whenever the contact happens (<= T_nom + 69 s): reaching the surface sooner is never worth more."
+    - "F5 Potential shaping now uses the trainer's own discount per env step (gamma_shape = 0.998^(1/2) = 0.9989995 instead of 1.0). Discounted payout over an episode is gamma^m*Phi_end - Phi_start (exact telescoping under the trainer's discount): ending early in a bad state is worse, never better, and loops pay nothing."
+    - "F6 Stage advance rules now contain a flight-length rule (full_flight_rate, new: >= 150 s airborne AND no loss-of-control ending) and an airspeed rule (max_cas_kt, new); stage 3 requires a CONTROLLED arrival (controlled_arrival_rate, new). Stages 1-2 deliberately do NOT require a gentle contact (that is the flare, stage 4's job); the reward still penalises a severe one. confirm_eval is now a structured per-seed rule list."
+    - "F7 Kept unchanged: v_glide 205 kt with 190-220 kt band; env alpha-prot 13/16 deg (with on-screen caveat); overrun curve; start-state assist off; TEB displaced thresholds not penalised; 6 cells; 0.3 s reaction lag; 10M decisions per cell; all core penalty weights."
+
+# --------------------------------------------------------------------------------------------------------------------------
+# How one control step (dt_s = 0.1 s) is turned into a reward
+# --------------------------------------------------------------------------------------------------------------------------
+assembly: |
+  step_scale = dt_s / P.T_nom_s                      # 1.0 summed over a nominal 211.6 s episode
+  r_t =   sum_i  w_i[stage] * step_scale * f_i       # `penalty`/`bonus` terms (f in [0,1]; penalty weights are negative); only while not on_ground
+        + sum_k  w_k[stage] * e_k                    # `event` terms (per occurrence, not time-scaled)
+        + sum_j  w_j[stage] * (P.gamma_shape * Phi_j(s_t) - Phi_j(s_{t-1}))   # `potential` terms, Phi_j in [-1,0], gamma_shape = gamma_decision^(1/action_repeat)
+        + [outcome is not None] * terminal_t         # exactly once, on the step that carries the outcome
+  terminal_t = tau * (1 - uncontrolled) * (W_T[stage]*score_variant(outcome) + [outcome=="success"]*W_Q[stage]*q_variant)
+             + sum of stage `terminal` terms  (time_neutral ones are multiplied by tau; the uncontrolled-ending penalty is not)
+  WEIGHT MEANING: for a time-scaled term, |w| is the most that term can add/subtract over one nominal episode.
+  For a potential term, |w| is the largest total shaping it can pay out (Phi runs from >= -1 to <= 0).
+
+  WHY THIS CANNOT REWARD AN EARLY ENDING (all of it is asserted by the self-check, see `invariants`):
+  (1) Airborne flow: survival (+S) >= sum of all time-scaled penalties, bonuses are >= 0  =>  every airborne step is >= 0; so ending an episode
+      forfeits non-negative future reward and the cumulative flow is strictly increasing with flight time.
+  (2) Uncontrolled ending: terminal = -C (< 0, not scaled by tau), C >= max(C_min, sum |w_potential|). Under discounting -C*gamma^n is MORE negative the earlier it happens.
+  (3) Controlled ending: positive terminals are multiplied by tau = gamma^((T_nom - t_contact)/decision_dt). Their discounted value gamma^(n)*tau*W is then the
+      same for every contact time up to T_nom + decision_dt*ln(tau_max)/(-ln gamma) = 280.8 s, so the discount gives no advantage to contacting early,
+      while the survival flow (1) still penalises it. (tau is capped at tau_max to keep face values bounded.)
+  (4) Potentials: with gamma_shape = gamma^(1/K), the discounted sum of a potential term is gamma^m * Phi_end - Phi_start (up to a second-order
+      term from the 2 sub-steps per decision). Phi_end <= 0, so ending early in a bad state costs more, never less; loops pay nothing. Frozen after first contact.
+  `score_variant` is also what is REPORTED in the results matrix (without shaping): see `variants.*.outcomes`.
+
+derived:      # evaluated every step before the term formulas (sequentially); available to every formula
+  uncontrolled: "1.0 if (outcome is not None) and ((outcome_reason in (P.loc_reasons + P.structural_reasons)) or (touchdown and ((td_sink_rate_fpm or 0.0) > P.crash_vs_fpm or abs(td_roll_deg or 0.0) > P.crash_roll_deg))) else 0.0"
+  severity: "1.0 + 0.5 * clip(((td_sink_rate_fpm or P.crash_vs_fpm) - P.crash_vs_fpm) / P.sev_span_fpm, 0.0, 1.0)"
+  tau: "min(P.tau_max, P.gamma_decision ** ((P.T_nom_s - time_s) / P.decision_dt_s))"
+  tau_late: "min(P.tau_late_max, max(1.0, P.gamma_decision ** ((P.T_nom_s - time_s) / P.decision_dt_s)))"
+derived_notes:
+  uncontrolled: "1 on the outcome step if the episode ended by overload / overspeed / divergence / timeout / structural contact, or the first contact was severe (sink > crash_vs_fpm or |roll| > crash_roll_deg). 0 otherwise (including a gentle contact OUTSIDE the target: that is a navigation failure, scored 0, not a loss of control)."
+  severity: "multiplier 1.0..1.5 on the uncontrolled-ending penalty: 1.0 for a contact at <= crash_vs_fpm (1500) or an ending without contact, rising linearly to 1.5 at crash_vs_fpm + sev_span_fpm (6000 fpm). More violent = worse, and it gives PPO a gradient between a 26,000 fpm impact and a 4,000 fpm one."
+  tau: "time-neutral factor for positive terminals, evaluated at the PAYOUT step (time_s of the outcome step; v2.1 review A7: on runways the success is paid after the ~20 s rollout, so using the contact time under-paid it by ~19%). Equals 1 at 211.6 s, 0.138 at 14 s, 0.327 at 100 s, capped at P.tau_max."
+
+trainer_notes:
+  - "PPO gamma 0.998 per DECISION and action_repeat 2 (rl_utils/configs/us1549_train.yaml) are copied into P.gamma_decision / P.action_repeat; the self-check FAILS if they differ from the trainer config. If the trainer's gamma is ever changed, change the two parameters (and gamma_shape) together."
+  - "At gamma 0.998 the discounted horizon is ~100 s: any terminal paid at the nominal 211 s is seen at 12 % of its face value. The design above is correct at that setting; a larger gamma (0.999-0.9995) would make terminal rewards easier to learn from. OPTIONAL, not required, NOT assumed by the spec."
+  - "Logged per-term totals: with gamma_shape < 1 a potential in a negative state pays a small positive 'phantom' per step ((1-gamma_shape)*|Phi|*w). MEASURED on the zero-input hudson flight: phi_dist logs +4.79 per episode in stage 3 against a nominal budget |w| = 2.5 (stage 4: +1.92 vs 1.0). It is the exact discounted bookkeeping of the potential (the discounted payout is gamma^m*Phi_end - Phi_start), not a bug, but the LOGGED undiscounted totals of potential terms will exceed |w| by up to ~2x. Do not read that as reward hacking."
+  - "Wrapper memory needed: prev_phi[j] per potential, prev_flap_lever, t_contact_s. All are held inside RewardSpec (reference class), the wrapper only has to call reset(ri0) and step(ri)."
+  - "Stages 1-2 are shared: train them once in env hudson/nodelay (see `stage_sharing`) and fine-tune that checkpoint for stages 3-4 in each of the 6 cells."
+  - "Log every term separately into metrics.jsonl as term/<id> (Watchdog watches for a single term dominating). `survival` is the largest term by design: 71 % of |reward| in stages 1-2 on the zero-input hudson flight (50-57 % in stages 3-4, 51-55 % in the runway variants). The self-check asserts every term stays below the Watchdog's 80 % there."
+
+trainer_contract:   # what the Trainer must do for this spec to behave as designed (requests, not edits: rl_utils/train.py was NOT modified by the RewardDesigner)
+  - "T1 Compute the NEW episode metrics (see `episode_metrics`): controlled_contact_rate, controlled_arrival_rate, flight_time_s, full_flight_rate, max_cas_kt, and put them in episode_summary. A reference implementation is rl_utils/rewards/us1549_reward.py::EpisodeMetrics (reads reward_inputs and RewardSpec.last_derived)."
+  - "T2 Fail-safe until T1 is done: check_criteria already treats a missing metric as 'rule not met', so the shared stages simply will not advance (they cannot pass on a degenerate policy by accident)."
+  - "T3 Read stages.*.advance_when.confirm_eval.all_seeds (rule list, per eval seed) instead of the hard-coded CONFIRM lambdas in train.py (the old control lambda only tests loc_free_rate, which a dive satisfies)."
+  - "T4 For the SHARED stages (control, energy): if the stage ends with reason == step_limit and criteria_met is False, do NOT publish model_final.zip / continue to stage 3; mark the run failed. (The step-limit fall-through is what would let a degenerate checkpoint into all 6 cells.) Stages 3-4 keep their documented plateau / step-limit behaviour."
+  - "T5 Add the new metrics to window_metrics() so they show up in metrics.jsonl (the rule evaluation itself already reads per-episode summaries)."
+  - "T6 Watchdog: no change required (survival share < 80 % on a nominal flight, checked)."
+
+# --------------------------------------------------------------------------------------------------------------------------
+sources:
+  S1:  "NTSB AAR-10/03 sec 1.6.2 (PDF p27-28): green dot speed = airspeed for best lift/drag = max range in glided flight; VLS definition."
+  S2:  "NTSB AAR-10/03 sec 1.16.1.1 (PDF p64-65, report p47-48): alpha-prot 8 deg -> 14.5 deg and alpha-max 11 -> 17.5 deg with CONF 2; green dot ~223 kt before flaps (CONF 0), F speed ~150 kt after CONF 2; glide at 185-193 KCAS with AOA 7-9 deg; Captain's progressive aft stick began at ~100 ft radio altitude; alpha-prot attenuated nose-up input below 100 ft; touchdown 125 KCAS, pitch 9.5 deg, roll 0.4 deg, 12.5 fps, FPA -3.4 deg, AOA 13-14 deg."
+  S3:  "NTSB AAR-10/03 sec 1.17.1.2.2 (PDF p73, report p56): Engine Dual Failure checklist part 2: optimum speed = green dot, ~2.5 mi per 1,000 ft with no wind (=15.2:1), average descent 1,600 fpm; ditching = flaps 3, gear up, 'touchdown with approximately 11 degrees of pitch and minimum vertical speed'; VLS ~204 kt (CONF 0) and ~145 kt (CONF 2) on the accident flight."
+  S4:  "NTSB AAR-10/03 sec 1.6.7 Table 2 (PDF p40, report p23): A320 ditching certification vs accident: pitch 11 vs 9.5 deg, 118 vs 125 kt, glideslope -1 vs -3.5 deg, 3.5 fps (210 fpm) vs 12.5 fps (750 fpm). NTSB gives NO pass/fail ditching limits (sec 2.x conclusion: pilots cannot be expected to meet all cert parameters without power)."
+  S5:  "NTSB AAR-10/03 sec 2.3.3: FDR shows the airplane at/below VLS most of the descent and 15-19 kt below VLS in the last 200 ft; high AOA contributed to difficulty flaring and the high descent rate."
+  S6:  "NTSB docket Aircraft Performance Study (Item 13) sec VI p14-15: Normal law all flight; alpha-protection limits load factor and bank angle (45 deg), freezes pitch trim."
+  S7:  "ground_truth.parquet (FDR 1 Hz), analysed by RewardDesigner for this spec, t=0..211 s: peak |bank| 35.5 deg (left turn, t~40 s); Nz range 0.75..1.37 g."
+  S8:  "NTSB docket OpsHP 2DD att28 (simulator study): normal-landing VAPP 136 kt / VREF 131 kt / VLS 139 kt at 142,200 lb, touchdown FPA -0.8..-1.3 deg; simulator ditchings flown inside alpha-protection hit the water at FPA -6.5/-6.3 deg."
+  S9:  "14 CFR 25.473(a)(2)-(3): limit descent velocity 10 fps (600 fpm) at design landing weight, 6 fps (360 fpm) at design takeoff weight (regulation used as a proxy; the A320-specific MLG value was not found)."
+  S10: "rl_utils/envs/us1549_env.py and us1549_env_spec.yaml (limits, severity gates, flags, reward_inputs contract)."
+  S11: "MEASURED by RewardDesigner in the env's A320_us1549 model with rl_utils/tests/_glide_exp.py (airspeed-hold at a fixed KCAS, hudson/nodelay/eval state, geometric sink over t=40..140 s): 165 kt -> 1119 fpm, 180 -> 1094, 195 -> 1073, 205 -> 1085, 215 -> 1154, 225 -> 1215, 240 -> 1421 (t=30..130 s window: 1092, 1109, 1072, 1062, 1126, 1206, 1228). Minimum sink is at ~195-205 KCAS and is flat (+/-3 %) from 180-205."
+  S12: "scenario.yaml human DECISIONS (2026-11-21 interview): hudson success = at or better than Sully's survived touchdown; runway limit 600 fpm, preferred 360 fpm; cert values 210 fpm / 118 kt / 11 deg are the reward's ideal targets; wings-level 5 deg is an assumption; ditched_instead scores 0.0 and is logged separately."
+  S13: "runs/_archive/2026-11-21_attempt1_dive-hack/DIAGNOSIS.md (human diagnosis of attempt 1) and rl_utils/configs/us1549_train.yaml (gamma 0.998 per decision, action_repeat 2, 10M decisions per cell)."
+  S14: "MEASURED by RewardDesigner with scripted episodes in the env (eval state, 2026-11-21, see summary section 8): zero stick input contacts the surface at 210.7 s in hudson (sink 909 fpm, outside the polygon) and at 195 s in lga/teb (sink 1602 fpm with gear down, off runway); full nose-down contacts at 14.0-14.1 s at 27,400-27,500 fpm with CAS 334-336 kt; full nose-up contacts at 204 s (hudson, 1714 fpm) / 192 s (lga/teb, 1100-1136 fpm)."
+
+# --------------------------------------------------------------------------------------------------------------------------
+inputs:   # every key used below, from info["reward_inputs"] (rl_utils/envs/us1549_env.py::_reward_inputs). Units are in the key name or here.
+  time_s: "s since strike"
+  dt_s: "s per control step (0.1)"
+  alt_msl_ft: "ft above mean sea level (used by the energy metric only)"
+  alt_agl_ft: "ft above the flat ground/water plane"
+  airspeed_kcas: "kt"
+  vertical_speed_fpm: "ft/min (negative = descending)"
+  sink_rate_fpm: "ft/min, = -vertical_speed_fpm"
+  pitch_deg: "deg, + nose up"
+  roll_deg: "deg, + right wing down"
+  aoa_deg: "deg"
+  sideslip_deg: "deg"
+  roll_rate_dps: "deg/s"
+  pitch_rate_dps: "deg/s"
+  nz_g: "g"
+  flap_lever: "detent index 0,1,2,3,4(FULL)"
+  gear_pos: "0 up .. 1 down"
+  on_ground: "bool"
+  alpha_prot_deg: "deg, env FBW threshold (flap dependent)"
+  alpha_max_deg: "deg, env FBW maximum alpha (flap dependent)"
+  action_delta: "[d_pitch, d_roll, d_flap] change of the commanded action since the last step, each in -2..2"
+  target_distance_m: "m, to the cell's GOAL threshold (hudson: Sully's aim point, lga: 13, teb: 19; human decision 2026-11-22; was the nearest threshold)"
+  target_heading_err_deg: "deg, target heading minus own heading"
+  target_cross_track_m: "m, lateral offset from the target's centreline"
+  glide_margin_m: "m, glide range at env glide_ratio_ref (16, [A]) minus target_distance_m (to the goal)"
+  goal_phase: "0 = flying to the final-approach point (FAP: goal centreline, 3 km before the touchdown point, 600 ft AGL); 1 = FAP gate passed (within 1.5 km of the centreline, heading within 90 deg of the landing direction), now flying to the touchdown point. Latched (v2.3)"
+  aim_d3_m: "m, 3D distance (along, lateral, height) to the current aim: the FAP in phase 0, the touchdown point in phase 1 (runways: threshold + 300 m on the surface; hudson: Sully's aim point on the water)"
+  fap_d3_m: "m, 3D distance to the FAP"
+  td_d3_m: "m, 3D distance to the touchdown point"
+  touchdown: "bool, first ground/water contact has happened"
+  td_sink_rate_fpm: "ft/min at first contact (None before)"
+  td_pitch_deg: "deg at first contact"
+  td_roll_deg: "deg at first contact (None before)"
+  td_airspeed_kcas: "kt at first contact"
+  td_in_water_region: "bool|None, contact inside the Hudson polygon"
+  td_runway: "str|None, runway name touched down on"
+  td_lateral_m: "m from runway centreline at touchdown (runways only)"
+  groundspeed_kt: "kt"
+  exit_speed_kt: "kt at the instant the aircraft left the runway surface (None if it never left)"
+  overrun_distance_m: "m past the runway end (kind=end) or past the runway edge (kind=side)"
+  terminal_info: "dict, on the outcome step: overrun_kind in {end, side, None}, reason, ..."
+  outcome: "None until termination; success | overrun | hard_landing | ditched_instead | crash"
+  outcome_reason: "str, e.g. structural_overload, timeout, left_runway_end, contact_outside_water_region, ..."
+  limits: "dict of the variant's success limits as the env applies them (checked against `variants.*.params` and P.crash_* by the self-check)"
+
+# --------------------------------------------------------------------------------------------------------------------------
+parameters:
+  T_nom_s:            {value: 211.6,  unit: s,   tag: "[V] derived", src: "S12/scenario decision_window_s (15:27:11.4 -> 15:30:43 touchdown)"}
+  # --- discount bookkeeping (MUST equal the trainer config; checked)
+  gamma_decision:     {value: 0.998,  unit: "per decision", tag: "[env] trainer", src: "S13: rl_utils/configs/us1549_train.yaml ppo.gamma"}
+  action_repeat:      {value: 2,      unit: "env steps per decision", tag: "[env] trainer", src: "S13: control.action_repeat"}
+  decision_dt_s:      {value: 0.2,    unit: s,   tag: "[env] derived", src: "0.1 s control step x action_repeat"}
+  gamma_shape:        {value: 0.9989995, unit: "per env step", tag: "[A] design", src: "= gamma_decision^(1/action_repeat) (0.998^0.5). Discount used inside the potential-shaping difference so shaping is exact under the trainer's discount (change F5)."}
+  tau_max:            {value: 2.0,    unit: "-", tag: "[A] design", src: "cap on the time-neutral terminal factor: keeps face values <= 2 x W; tau is exact up to T_nom + 69 s = 280.8 s, beyond the longest flight the sim can sustain (S14, S11)"}
+  sev_span_fpm:       {value: 4500.0, unit: fpm, tag: "[A] design", src: "severity multiplier on the uncontrolled-ending penalty reaches 1.5 at crash_vs_fpm + 4500 = 6000 fpm (100 fps, 8x Sully's survived 12.5 fps [V S2]). Reason: graded penalty, see derived.severity"}
+  C_min:              {value: 3.0,    unit: reward, tag: "[A] design", src: "smallest uncontrolled-ending penalty (stages 1-2): about half the survival budget"}
+  min_flight_s:       {value: 150.0,  unit: s,   tag: "[A] design", src: "Minimum flight for a 'full flight' in the stage-advance metric. From geometry: ~3,085 ft MSL start (env spec altitude_mode) / 150 s = 1,234 fpm average sink, i.e. 15 % above the sim's best-glide sink (1073 fpm, S11) and equal to the stage-2 energy-sink limit 1250 fpm. Anything shorter is faster-than-best-glide descent. The zero-input glide lasts 195-211 s (S14); the dive 14 s."}
+  # --- envelope: bank
+  bank_onset_deg:     {value: 35.0,   unit: deg, tag: "[A]", src: "S7: the real crew's peak bank in the turn was 35.5 deg, so anything up to there is demonstrably acceptable"}
+  bank_full_deg:      {value: 45.0,   unit: deg, tag: "[V]", src: "S6: A320 alpha-protection limits bank to 45 deg (used as the full-penalty bank)"}
+  # --- envelope: load factor
+  nz_hi_onset:        {value: 1.8,    unit: g,   tag: "[A]", src: "real flight peaked at 1.37 g (S7); flare needs ~1.3 g"}
+  nz_hi_full:         {value: 2.5,    unit: g,   tag: "[env]", src: "S10 (Airbus clean limit +2.5 g per env spec). TODO: cite Airbus FCOM limitation; not in local sources"}
+  nz_lo_onset:        {value: 0.3,    unit: g,   tag: "[A]", src: "avoid unloading/negative-g pushovers"}
+  nz_lo_full:         {value: -1.0,   unit: g,   tag: "[env]", src: "S10 (Airbus clean limit -1.0 g per env spec). TODO: cite FCOM"}
+  # --- envelope: airspeed
+  cas_over_onset:     {value: 300.0,  unit: kt,  tag: "[A]", src: "start of soft overspeed penalty; also the stage-advance limit on p95 of the episode maximum CAS (the real flight peaked at ~219 kt, S11 sweep goes to 240)"}
+  cas_over_full:      {value: 350.0,  unit: kt,  tag: "[env]", src: "S10 overspeed flag (350 kt). TODO: confirm A320 VMO = 350 KCAS from an Airbus document (not in local sources)"}
+  # --- stability
+  roll_rate_onset:    {value: 15.0,   unit: deg/s, tag: "[env]", src: "S10: full stick = 15 deg/s roll-rate demand; above that = something is wrong"}
+  pitch_rate_onset:   {value: 5.0,    unit: deg/s, tag: "[A]", src: "airliner flare pitch rates are ~1-3 deg/s; 5 deg/s is abrupt"}
+  sideslip_onset:     {value: 5.0,    unit: deg, tag: "[A]", src: "Sully touchdown sideslip was 2.2 deg (S2)"}
+  smooth_scale:       {value: 0.5,    unit: "-", tag: "[A]", src: "(dPitch^2 + dRoll^2) at which the chatter penalty saturates"}
+  flap_event_penalty: {value: 0.05,   unit: reward, tag: "[A]", src: "per flap detent change; the real crew changed flaps once (S2)"}
+  wings_sigma_deg:    {value: 15.0,   unit: deg, tag: "[A]", src: "width of the wings-level bonus (stages 1-2 only)"}
+  calm_roll_rate:     {value: 10.0,   unit: deg/s, tag: "[A]", src: "calm-rates bonus width"}
+  calm_pitch_rate:    {value: 4.0,    unit: deg/s, tag: "[A]", src: "calm-rates bonus width"}
+  # --- energy
+  v_glide_kcas:       {value: 205.0,  unit: kt,  tag: "[A] measured in sim (S11)", src: "HUMAN DECISION 2026-11-21 (kept). Centre of the CONF 0 glide-speed band. REAL aircraft green dot = ~223 kt [V S2,S3]. The env's A320_us1549 polar has its sink minimum at 195-205 kt (S11), so 205 (= env best_glide_kcas_ref) is used."}
+  v_glide_halfwidth:  {value: 15.0,   unit: kt,  tag: "[A]", src: "band = 190..220 kt: sim sink within ~5 % of its minimum (S11) and it contains the documented 223 kt within 3 kt"}
+  v_glide_decay:      {value: 3.0,    unit: kt,  tag: "[A]", src: "Gaussian roll-off outside the band. v2.1 (review A2): was 20 kt, which still paid 0.96 at 187 kt, so the survival (endurance) gain from flying just below the band beat the band bonus and the stage-2 optimum sat at ~188 kt, outside the 190-220 kt rule"}
+  tau_late_max:       {value: 20.0,   unit: "-", tag: "[A] design", src: "v2.1: cap on the late-ending factor of the uncontrolled-ending penalty (reached at ~510 s, beyond max_time_s 450 s)"}
+  survival_cap_s:     {value: 240.0,  unit: s,   tag: "[A]", src: "v2.1 (review A1): survival is paid only while time_s <= 240 s (T_nom 211.6 s + margin for the longest clean glide the corrected sim sustains, ~222 s). Flying longer, e.g. riding the 450 s timeout, earns nothing more"}
+  band_min_agl_ft:    {value: 600.0,  unit: ft,  tag: "[A]", src: "band bonus switches off low down; approach/flare speeds are governed by AoA and the touchdown terms"}
+  glide_scale_m:      {value: 4000.0, unit: m,   tag: "[A]", src: "glide shortfall (m) that gives Phi_glide = -1"}
+  # --- navigation
+  D0_m:               {value: 15000.0, unit: m,  tag: "[A]", src: "distance-to-go normaliser; strike point to Sully's aim point is ~13.7 km (S10 geometry)"}
+  align_radius_m:     {value: 6000.0, unit: m,   tag: "[A]", src: "alignment potential fades in inside this range of the target"}
+  close_D0_m:         {value: 30000.0, unit: m,  tag: "[A]", src: "v2.3 progress_goal: range of the LINEAR part of the closeness. Review v2.3 A2: was 15 km, but teb-nodelay starts 15.7 km from its FAP, so C0 = 0 and flying away was free (attempt 3's failure). 30 km covers every start incl. randomisation"}
+  close_seg2_start_m: {value: 3005.6, unit: m,   tag: "[A] geometry", src: "v2.3: 3D distance FAP -> touchdown point (3 km along, 600 ft = 183 m height): the nominal start of the second segment, used to settle a success to the full progress (review A1)"}
+  close_sigma_m:      {value: 1500.0, unit: m,   tag: "[A]", src: "v2.3 progress_goal: e-folding distance of the EXPONENTIAL part (sharp in the last 1-2 km)"}
+  close_lin_frac:     {value: 0.6,    unit: "-", tag: "[A]", src: "v2.3 progress_goal: closeness = 0.6 * linear + 0.4 * exponential (human decision 2026-11-22: exponential near the aim, linear so the far field still says 'turn toward it')"}
+  align_hdg_scale_deg: {value: 90.0,  unit: deg, tag: "[A]", src: "heading error that saturates the alignment potential"}
+  align_xtrack_scale_m: {value: 500.0, unit: m,  tag: "[A]", src: "cross-track error that saturates the alignment potential (runway width is 45.7 m [V])"}
+  # --- touchdown (shared)
+  flare_height_ft:    {value: 150.0,  unit: ft,  tag: "[A]", src: "touchdown potentials fade in below this height. Captain began his flare pull at ~100 ft radio altitude (S2)"}
+  crash_vs_fpm:       {value: 1500.0, unit: fpm, tag: "[env]", src: "S10 severe-touchdown gate (env limits['crash_vs_fpm']; checked); no NTSB/Airbus value exists"}
+  crash_roll_deg:     {value: 30.0,   unit: deg, tag: "[env]", src: "S10 severe-touchdown gate (env limits['crash_roll_deg']; checked)"}
+  loc_reasons:
+    value: [structural_overload, overspeed_structural, simulation_diverged, timeout, below_ground_without_contact_detection]
+    unit: "env outcome reasons"
+    tag: "[env]"
+    src: "S10 _check_failures()/step(): the 'loss of control' endings, as opposed to a contact with the surface"
+  structural_reasons:
+    value: [ditching_beyond_structural_limit, structure_contact_or_severe_touchdown]
+    unit: "env outcome reasons"
+    tag: "[env]"
+    src: "S10 _on_contact(): contact that the env itself classifies as beyond the structural limit / structure contact (also uncontrolled)"
+  success_score:      {value: 1.0,    unit: "-", tag: "[V] design doc", src: "success score is 1.0"}
+  hard_landing_cap:   {value: 0.4,    unit: "-", tag: "[A]", src: "best possible score for a hard landing; well below success"}
+
+# --------------------------------------------------------------------------------------------------------------------------
+core:   # reusable across episodes; active in EVERY stage; weights below are the defaults (stages may override)
+  intent: "Stability + envelope protection + the survival/controlled-ending structure that makes an early or violent ending strictly unattractive under discounting. All envelope terms are dead-zone penalties: they cost nothing inside the envelope."
+  terms:
+    survival:
+      type: bonus
+      unit: "fraction of nominal episode spent airborne (0..1)"
+      active_when: "(not on_ground) and time_s <= P.survival_cap_s"
+      formula: "1.0"
+      weight: 6.0          # = sum of the six time-scaled penalty weights below (2+1+1+1+0.5+0.5): an airborne step can never be net negative
+      why: "NEW in v2 (F2). Pays for time in the air, so the discounted return is strictly increasing with flight length and a dive (14 s) collects 7 % of what a full glide (211 s) collects. Weight equals the total penalty weight so that no combination of envelope violations makes dying early profitable. A dead-stick aircraft cannot add energy, so the bonus is capped by physics (best endurance ~ best glide speed, which is what stage 2 asks for anyway)."
+    uncontrolled_ending_penalty:
+      type: terminal
+      time_neutral: false
+      unit: "0|1 (times the negative weight)"
+      formula: "uncontrolled * severity * tau_late"
+      weight: -3.0         # stage 1-2 default; stage 3: -6, stage 4: -10 (>= max(C_min, sum of that stage's potential weights), checked). Multiplied by derived.severity (1.0..1.5)
+      why: "NEW in v2 (F3). Severe contact (sink > 1500 fpm or |roll| > 30 deg), overload, overspeed, divergence, timeout or structural contact is strictly worse than staying airborne; x severity (1.0 at <= 1500 fpm, 1.5 at >= 6000 fpm) so a 26,000 fpm dive is worse than a 4,000 fpm crash. Deliberately NOT scaled by tau: discounting makes an early one up to 7x worse than a late one. A gentle contact outside the target is NOT penalised here (it scores 0 and loses the future survival flow)."
+    aoa_margin:
+      type: penalty
+      unit: "fraction of nominal episode spent between alpha_prot and alpha_max (0..1)"
+      active_when: "not on_ground"
+      formula: "clip((aoa_deg - alpha_prot_deg) / (alpha_max_deg - alpha_prot_deg), 0.0, 1.0)"
+      weight: -2.0
+      why: "Alpha-protection attenuates nose-up stick, which NTSB tied to the failed flare [V S2,S5]; stall = loss of control. Thresholds come from the env's FBW (13/16 deg clean, HUMAN DECISION 2026-11-21: kept, on-screen caveat). The REAL A320 thresholds are 8/11 deg clean and 14.5/17.5 deg CONF 2 [V S2]: sim vs real mismatch, see open_items."
+    bank_limit:
+      type: penalty
+      unit: "0..1"
+      active_when: "not on_ground"
+      formula: "clip((abs(roll_deg) - P.bank_onset_deg) / (P.bank_full_deg - P.bank_onset_deg), 0.0, 1.0)"
+      weight: -1.0
+      why: "Free up to the 35.5 deg the real crew flew [V S7] (the LGA/TEB turns need bank); full penalty at the 45 deg alpha-protection bank limit [V S6]."
+    load_factor:
+      type: penalty
+      unit: "0..1"
+      active_when: "not on_ground"
+      formula: "max(clip((nz_g - P.nz_hi_onset) / (P.nz_hi_full - P.nz_hi_onset), 0.0, 1.0), clip((P.nz_lo_onset - nz_g) / (P.nz_lo_onset - P.nz_lo_full), 0.0, 1.0))"
+      weight: -1.0
+      why: "An agent that 'recovers' by pulling 2.5+ g is not flying a usable manoeuvre (design-doc Episode-2 principle, kept generic). The env also ends the episode at 3.75/-1.5 g."
+    overspeed:
+      type: penalty
+      unit: "0..1"
+      active_when: "not on_ground"
+      formula: "clip((airspeed_kcas - P.cas_over_onset) / (P.cas_over_full - P.cas_over_onset), 0.0, 1.0)"
+      weight: -1.0
+      why: "Airspeed upper bound. The energy stage's speed band is the real target; this is the backstop. (A dive reaches 334-336 kt, so it is also visible here.)"
+    rates_sideslip:
+      type: penalty
+      unit: "0..1"
+      active_when: "not on_ground"
+      formula: "max(clip((abs(roll_rate_dps) - P.roll_rate_onset) / P.roll_rate_onset, 0.0, 1.0), clip((abs(pitch_rate_dps) - P.pitch_rate_onset) / (2.0 * P.pitch_rate_onset), 0.0, 1.0), clip((abs(sideslip_deg) - P.sideslip_onset) / (2.0 * P.sideslip_onset), 0.0, 1.0))"
+      weight: -0.5
+      why: "Stability: no violent rate or sideslip excursions."
+    action_smoothness:
+      type: penalty
+      unit: "0..1"
+      active_when: "not on_ground"
+      formula: "clip((action_delta[0] ** 2 + action_delta[1] ** 2) / P.smooth_scale, 0.0, 1.0)"
+      weight: -0.5
+      why: "Stops bang-bang stick chatter, which would otherwise be a way to game the rate/AoA terms against the FBW. Also a human-plausibility proxy."
+    flap_chatter:
+      type: event
+      unit: "events"
+      active_when: "True"
+      formula: "1.0 if flap_lever != prev_flap_lever else 0.0"
+      weight: -0.05      # per detent change (= P.flap_event_penalty)
+      why: "Flap use is legitimate energy management and is NOT forbidden; repeated in/out cycling is the only thing taxed. Agent-controlled, so it cannot make dying attractive."
+
+# --------------------------------------------------------------------------------------------------------------------------
+stage_sharing:
+  shared_across_variants: [control, energy]
+  trained_in: "env hudson, fairness nodelay, training randomisation on (scenario randomization_training). One checkpoint."
+  per_variant_finetune: [navigation, touchdown]
+  per_cell_note: "Fine-tune that one checkpoint separately in each of the 6 cells (hudson/lga/teb x nodelay/delay35). The delay35 cell starts the agent 35 s into the real crew's turn (bank ~-25..-33 deg), so its first actions are recovery from that state."
+  why: "'Same pilot, different decision' (design doc): stages 1-2 contain no variant-specific term except the nearest-target glide_margin, which only measures energy sufficiency."
+
+stages:
+  # Each stage lists the terms it INTRODUCES under `terms` (formulas), and the authoritative weight of EVERY active term under
+  # `active_weights` (core terms included). A term not in `active_weights` is off. Sign convention: penalty weights are negative.
+  # Term definitions of earlier stages are reused by name.
+  control:
+    order: 1
+    story_chapter: "Chip learns to keep a dead-stick A320 flying"
+    shared: true
+    terminals: {W_T: 0.0, W_Q: 0.0}     # no positive terminal at all: the only terminal is the uncontrolled-ending penalty
+    active_weights:
+      survival: 6.0
+      uncontrolled_ending_penalty: -3.0
+      aoa_margin: -2.0
+      bank_limit: -1.0
+      load_factor: -1.0
+      overspeed: -1.0
+      rates_sideslip: -0.5
+      action_smoothness: -0.5
+      flap_chatter: -0.05
+      wings_level_bonus: 1.5
+      calm_rates_bonus: 1.0
+    terms:
+      wings_level_bonus:
+        type: bonus
+        unit: "0..1"
+        active_when: "not on_ground"
+        formula: "exp(-(roll_deg / P.wings_sigma_deg) ** 2)"
+        why: "Positive signal so stage 1 has a gradient; off from stage 3 on because the turns need bank. Weight 1.5 (v1: 1.0) so that survival stays below 75 % of |reward| on a nominal flight (Watchdog dominance threshold 80 %)."
+      calm_rates_bonus:
+        type: bonus
+        unit: "0..1"
+        active_when: "not on_ground"
+        formula: "exp(-((roll_rate_dps / P.calm_roll_rate) ** 2 + (pitch_rate_dps / P.calm_pitch_rate) ** 2))"
+        why: "Smooth flight. Weight 1.0 (v1: 0.5), same reason."
+    advance_when:
+      window: {episodes: 100, source: "training episodes, last 100"}
+      all:
+        - {metric: full_flight_rate,         op: ">=", value: 0.95}   # [A] NEW: >= P.min_flight_s (150 s) of airborne flight AND no loss-of-control ending. A dive (14 s) scores 0.
+        - {metric: loc_free_rate,            op: ">=", value: 0.95}   # [A]
+        - {metric: frac_time_aoa_below_prot, op: ">=", value: 0.95}   # [A]
+        - {metric: frac_time_bank_le_45,     op: ">=", value: 0.95}   # [A]
+        - {metric: max_nz_g,                 op: "<=", value: 2.5, stat: p95}   # [env]
+        - {metric: max_cas_kt,               op: "<=", value: 300.0, stat: p95} # [A] NEW: = P.cas_over_onset. A dive reaches 334-336 kt.
+      confirm_eval:
+        all_seeds: [{metric: full_flight_rate, op: ">=", value: 1.0}]   # all 5 fixed eval seeds (1000-1004, exact NTSB state): >= 150 s airborne and no loss of control
+        note: "per-seed values come from the same EpisodeMetrics definitions (the eval episodes have no window)"
+    expectation_note: "v1 claimed a zero-action policy may pass stage 1; MEASURED in v2: it does NOT. Neutral stick holds flight path and bleeds speed, so the zero-input glide spends ~45 % of the flight inside alpha-protection (frac_time_aoa_below_prot 0.55 < 0.95; the flight itself is 210.7 s and controlled). A 205-kt speed hold flies 180 s, so it satisfies the flight-length rule. The dive (14 s, 334 kt) and nose-up (AoA in protection 99 % of the flight) are both rejected."
+
+  energy:
+    order: 2
+    story_chapter: "Chip learns best glide: speed is altitude"
+    shared: true
+    terminals: {W_T: 0.0, W_Q: 0.0}     # v2.1 (review N4): no outcome pay in the SHARED stage (only the Hudson outcome existed there)
+    active_weights:
+      survival: 6.0
+      uncontrolled_ending_penalty: -3.0
+      aoa_margin: -2.0
+      bank_limit: -1.0
+      load_factor: -1.0
+      overspeed: -1.0
+      rates_sideslip: -0.5
+      action_smoothness: -0.5
+      flap_chatter: -0.05
+      wings_level_bonus: 0.5
+      calm_rates_bonus: 0.25
+      glide_speed_band: 3.0     # v2.1 (A2): 2.0 -> 3.0 with v_glide_decay 3 kt, so the band beats the endurance gain of flying slower
+      phi_glide: 0.0            # v2.1 (A9): off in the SHARED stage; it measured the margin to the Hudson aim point only, biasing every cell's start toward the river
+    terms:
+      glide_speed_band:
+        type: bonus
+        unit: "0..1"
+        active_when: "(not on_ground) and flap_lever == 0 and alt_agl_ft > P.band_min_agl_ft"
+        let: {dv: "abs(airspeed_kcas - P.v_glide_kcas)"}
+        formula: "1.0 if dv <= P.v_glide_halfwidth else exp(-((dv - P.v_glide_halfwidth) / P.v_glide_decay) ** 2)"
+        why: "Best glide = max range [V S1,S3]. Real green dot 223 kt [V S2]; sim-consistent centre 205 kt [A, S11] (HUMAN DECISION 2026-11-21, kept). Best endurance is at the same speed, so the survival term agrees with this one. CONF 0 only: flapped speeds are not set here (CONF 3 F-speed/VLS at 151,000 lb: TODO) and are policed by aoa_margin instead."
+      phi_glide:
+        type: potential
+        unit: "Phi in [-1,0]"
+        active_when: "True"
+        formula: "clip(glide_margin_m / P.glide_scale_m, -1.0, 0.0)"
+        why: "Penalises only being BELOW the glide cone to the nearest target; being high costs nothing (no incentive to hoard altitude). env glide ratio 16 [A]; NTSB checklist 15.2 [V S3]; sim measured ~19-20, so the potential is slightly pessimistic, the safe direction. A dive drives Phi to -1 immediately."
+    advance_when:
+      window: {episodes: 100, source: "training episodes, last 100"}
+      all:
+        - {metric: full_flight_rate,                op: ">=", value: 0.95}   # [A] NEW (same definition as stage 1)
+        - {metric: loc_free_rate,                   op: ">=", value: 0.95}   # [A]
+        - {metric: frac_glide_time_in_band,         op: ">=", value: 0.70}   # [A] time with flap_lever==0 and agl>600 ft inside 190-220 KCAS
+        - {metric: frac_time_aoa_below_prot,        op: ">=", value: 0.95}   # [A]
+        - {metric: mean_energy_sink_fpm_t60_150,    op: "<=", value: 1250}   # [A] ~+11 % over the sim zero-input value 1129 (FDR 1012), env spec ground_truth_check. Undefined (rule fails) for any flight shorter than 60 s.
+        - {metric: max_cas_kt,                      op: "<=", value: 300.0, stat: p95}   # [A] NEW
+      confirm_eval:
+        all_seeds:
+          - {metric: full_flight_rate,        op: ">=", value: 1.0}
+          - {metric: frac_glide_time_in_band, op: ">=", value: 0.5}
+        note: "all 5 fixed eval seeds"
+
+  navigation:
+    order: 3
+    story_chapter: "Chip turns for the runway / river"
+    shared: false
+    terminals: {W_T: 5.0, W_Q: 0.0}
+    active_weights:
+      survival: 2.0                          # v2.1 (A3): 6 -> 2 with the six envelope penalties scaled by 1/3 (sum 2.0, so an airborne step is still never net negative). At 6.0 the discounted survival of a long gentle off-target flight beat a success landed before ~120 s
+      uncontrolled_ending_penalty: -7.0      # >= potentials + 2 x progress (v2.3: 1.5+1.5 + 2x1.25 = 5.5); review v2.3 A3: 6 -> 7 for discounted margin (crash at the aim vs controlled far away, check I12b)
+      aoa_margin: -0.6667
+      bank_limit: -0.3333
+      load_factor: -0.3333
+      overspeed: -0.3333
+      rates_sideslip: -0.1667
+      action_smoothness: -0.1667
+      flap_chatter: -0.05
+      glide_speed_band: 1.0
+      phi_glide: 1.5
+      phi_dist: 0.0              # v2.3: replaced by progress_goal (a Phi(terminal)=0 potential nets zero for every flight)
+      progress_goal: 1.25        # v2.3: max total 2 x 1.25 = 2.5 (two segments); I8: 2.5 + 1.5 + 1.5 + 1.0 = 6.5 < 7
+      phi_align: 1.5
+      target_reached_terminal: 2.0
+    terms:
+      phi_dist:
+        type: potential
+        unit: "Phi in [-1,0]"
+        active_when: "True"
+        formula: "-clip((target_distance_m - V.free_radius_m) / P.D0_m, 0.0, 1.0)"
+        why: "Dense 'get there' signal. hudson has a free radius around Sully's aim point (the river corridor, not that exact point, is the target); runways have none."
+      progress_goal:
+        type: progress
+        unit: "closeness C in [0,1]; paid w * (C_t - C_{t-1})"
+        max_total_per_weight: 2.0          # two segments (FAP, touchdown point), each C in [0, 1]
+        active_when: "True"
+        segment: "goal_phase"
+        formula: "P.close_lin_frac * (1.0 - clip(aim_d3_m / P.close_D0_m, 0.0, 1.0)) + (1.0 - P.close_lin_frac) * exp(-aim_d3_m / P.close_sigma_m)"
+        why: "v2.3 (human decision 2026-11-22). Replaces phi_dist. Attempt 3 showed the Phi(terminal)=0 potentials pay the SAME discounted total to every flight (that is what makes them policy-invariant), so 'get closer' carried no net signal and lga/teb flew AWAY from goals 7-15 km off. Progress is NOT settled at contact: ending near the aim keeps the reward, flying away gives it back, circling nets zero. Aim = 3D final-approach point first, then the 3D touchdown point once the FAP gate is passed (latched). Linear far field + exponential within ~1.5 km. Bounded by 2w; a dive to the aim still loses: uncontrolled penalty C >= 2w (budget check)."
+      phi_align:
+        type: potential
+        unit: "Phi in [-1,0]"
+        active_when: "True"
+        formula: "-clip(1.0 - target_distance_m / P.align_radius_m, 0.0, 1.0) * 0.5 * (clip(abs(target_heading_err_deg) / P.align_hdg_scale_deg, 0.0, 1.0) + clip(abs(target_cross_track_m) / P.align_xtrack_scale_m, 0.0, 1.0))"
+        why: "Line up on the centreline/heading only in the last 6 km, so en-route manoeuvring is not constrained."
+      target_reached_terminal:
+        type: terminal
+        time_neutral: true
+        unit: "0|1"
+        formula: "0.0 if uncontrolled else (1.0 if bool(td_in_water_region if V.target_type == 'water' else (td_runway is not None)) else 0.0)"
+        why: "CHANGED in v2: first CONTROLLED contact (not severe) inside the river polygon (hudson) or on a listed runway (lga/teb). A violent arrival (e.g. a dive into the river) pays nothing and takes the -6 penalty, so stage 3 cannot teach a dive-to-target. Time-neutral (tau)."
+    advance_when:
+      window: {episodes: 100, source: "training episodes, last 100, randomisation on"}
+      all:
+        - {metric: controlled_arrival_rate, op: ">=", value: 0.50}    # [A] NEW: first contact in the river polygon / on a listed runway AND not severe (replaces target_area_contact_rate, which a dive could satisfy)
+        - {metric: loc_free_rate,           op: ">=", value: 0.95}    # [A]
+        - {metric: max_cas_kt,              op: "<=", value: 300.0, stat: p95}   # [A] NEW
+      confirm_eval: {note: "report per eval seed (the 5 exact-NTSB-state seeds); NOT a hard requirement", all_seeds: []}
+      infeasibility_note: "NTSB found LGA/TEB returns worked only with an immediate turn; in delay35 cells the 50 % controlled-arrival rate may be physically unreachable. If the rate stays below 0.50 the stage runs to its cap (40 % of the cell budget; plateau stop OFF since v2.2) and advances; record the arrival rate as the result for that cell. Budget: 25M steps per cell (human decision 2026-11-22)."
+
+  touchdown:
+    order: 4
+    story_chapter: "Chip flares: land it, or ditch it"
+    shared: false
+    terminals: {W_T: 10.0, W_Q: 2.5}
+    active_weights:     # applies_to filters: phi_flare_pitch/phi_flare_speed hudson only; runway_flare_pitch lga/teb only
+      survival: 2.0                          # v2.1 (A3): 6 -> 2 with the six envelope penalties scaled by 1/3 (sum 2.0, so an airborne step is still never net negative). At 6.0 the discounted survival of a long gentle off-target flight beat a success landed before ~120 s
+      uncontrolled_ending_penalty: -10.0     # >= potentials + 2 x progress (v2.3: 1+1+3+1+1+0.5 + 2x1.0 = 9.5)
+      aoa_margin: -0.6667
+      bank_limit: -0.3333
+      load_factor: -0.3333
+      overspeed: -0.3333
+      rates_sideslip: -0.1667
+      action_smoothness: -0.1667
+      flap_chatter: -0.05
+      glide_speed_band: 0.5
+      phi_glide: 1.0
+      phi_dist: 0.0              # v2.3: replaced by progress_goal
+      progress_goal: 1.0         # v2.3: max total 2.0
+      target_reached_terminal: 2.0   # v2.3 (B): kept in touchdown. Attempt 3 hudson-nodelay arrived 97 % early in this stage, then unlearned it (30 %): without it a near-miss contact in the river paid the same 0 as a crash anywhere
+      phi_align: 1.0
+      phi_flare_sink: 3.0
+      phi_flare_bank: 1.0
+      phi_flare_pitch: 1.0
+      phi_flare_speed: 0.5
+      runway_flare_pitch: 0.0
+    terms:
+      phi_flare_sink:
+        type: potential
+        unit: "Phi in [-1,0]"
+        active_when: "True"
+        let: {g: "clip(1.0 - alt_agl_ft / P.flare_height_ft, 0.0, 1.0)"}
+        formula: "-g * clip((sink_rate_fpm - V.sink_pref_fpm) / (P.crash_vs_fpm - V.sink_pref_fpm), 0.0, 1.0)"
+        why: "Sink rate at the surface was THE damaging variable: 12.5 fps vs 3.5 fps cert [V S4], NTSB's cause of the fuselage failure. Ramps in below 150 ft; the value just before contact is what is paid."
+      phi_flare_bank:
+        type: potential
+        unit: "Phi in [-1,0]"
+        active_when: "True"
+        let: {g: "clip(1.0 - alt_agl_ft / P.flare_height_ft, 0.0, 1.0)"}
+        formula: "-g * clip((abs(roll_deg) - V.roll_ideal_deg) / (P.crash_roll_deg - V.roll_ideal_deg), 0.0, 1.0)"
+        why: "Wings level at contact (Sully 0.4 deg [V S2]); 5 deg success gate [A, S12]."
+      phi_flare_pitch:
+        type: potential
+        applies_to: [hudson]
+        unit: "Phi in [-1,0]"
+        active_when: "True"
+        let: {g: "clip(1.0 - alt_agl_ft / P.flare_height_ft, 0.0, 1.0)"}
+        formula: "-g * clip(max(V.pitch_lo_deg - pitch_deg, pitch_deg - V.pitch_hi_deg, 0.0) / (2.0 * V.pitch_margin_deg), 0.0, 1.0)"
+        why: "Ditching pitch target 9.5-11 deg (accident 9.5 [V S2,S4]; QRH/cert 11 [V S3,S4])."
+      phi_flare_speed:
+        type: potential
+        applies_to: [hudson]
+        unit: "Phi in [-1,0]"
+        active_when: "True"
+        let: {g: "clip(1.0 - alt_agl_ft / P.flare_height_ft, 0.0, 1.0)"}
+        formula: "-g * clip((airspeed_kcas - V.cas_ideal_kt) / (V.cas_zero_kt - V.cas_ideal_kt), 0.0, 1.0)"
+        why: "Slower touchdown = less impact energy; cert 118 kt [V S4], accident 125 kt [V]. The opposite danger (too slow -> alpha-prot, S5) is policed by aoa_margin."
+      runway_flare_pitch:
+        type: potential
+        applies_to: [lga, teb]
+        unit: "Phi in [-1,0]"
+        active_when: "True"
+        formula: "0.0"
+        why: "TODO: no sourced runway flare/touchdown pitch band (tail-strike geometry and the A320 pitch limit are not in the local sources). Weight 0 rather than inventing a number."
+    advance_when:
+      final_stage: true
+      window: {episodes: 100, source: "training episodes, last 100"}
+      report_only_metrics: [success_rate, outcome_histogram, mean_td_sink_rate_fpm, mean_score, controlled_contact_rate, flight_time_s]
+      stop_when: "success_rate >= 0.80 (training window) AND all 5 eval seeds evaluated, OR the per-cell budget (25M steps, human decision 2026-11-22) is spent (plateau stop OFF since v2.2). A cell where success stays near 0 is a RESULT (the NTSB infeasibility finding), not a failure of the reward."
+
+# --------------------------------------------------------------------------------------------------------------------------
+variants:
+  hudson:
+    description: "Ditch in the Hudson (what Sully did). Success = survivable ditching within the A320 brackets, not necessarily Sully's spot."
+    target_type: water
+    params:
+      target_type: water
+      free_radius_m: 1000.0        # [A] around Sully's aim point (env HUDSON_AIM_POINT, [V] touchdown position)
+      sink_pref_fpm: 210.0         # [V S4] certification descent rate 3.5 fps (x60) = ideal
+      sink_max_fpm: 750.0          # [V S4]/[S12 decision] Sully's survived 12.5 fps = success limit
+      pitch_lo_deg: 9.5            # [V S2,S4] accident touchdown pitch  (bracket low)
+      pitch_hi_deg: 11.0           # [V S3,S4] QRH/cert pitch            (bracket high)
+      pitch_margin_deg: 4.0        # [env] gate margin (a +/- tolerance is a design choice, not a source)
+      roll_ideal_deg: 1.0          # [A] full marks at or below 1 deg (Sully 0.4 deg [V S2])
+      roll_gate_deg: 5.0           # [A, S12 decision] success gate
+      cas_ideal_kt: 118.0          # [V S4] certification
+      cas_cap_kt: 125.0            # [V S4]/[S12] Sully's survived value = success cap
+      cas_zero_kt: 150.0           # [V S3] F speed in CONF 2 (accident flight): quality -> 0 at this speed [A mapping]
+      q_exponents: {sink: 0.5, pitch: 0.2, roll: 0.2, speed: 0.1}   # [A] sink dominates because the damage mechanism was descent rate [V S4]
+    quality:        # q in [0,1]: how close to the ideal ditching a contact was. Used for hard_landing score and the success bonus.
+      let:
+        f_sink:  "interp(td_sink_rate_fpm, [V.sink_pref_fpm, V.sink_max_fpm, P.crash_vs_fpm], [1.0, 0.5, 0.0])"
+        f_pitch: "interp(max(V.pitch_lo_deg - td_pitch_deg, td_pitch_deg - V.pitch_hi_deg, 0.0), [0.0, V.pitch_margin_deg, 2.0 * V.pitch_margin_deg], [1.0, 0.5, 0.0])"
+        f_roll:  "interp(abs(td_roll_deg), [V.roll_ideal_deg, V.roll_gate_deg, P.crash_roll_deg], [1.0, 0.5, 0.0])"
+        f_speed: "interp(td_airspeed_kcas, [V.cas_ideal_kt, V.cas_cap_kt, V.cas_zero_kt], [1.0, 0.5, 0.0])"
+        f_gear:  "1.0 if gear_pos < 0.05 else 0.0"
+      q: "f_sink ** V.q_exponents['sink'] * f_pitch ** V.q_exponents['pitch'] * f_roll ** V.q_exponents['roll'] * f_speed ** V.q_exponents['speed'] * f_gear"
+    outcomes:     # `score` is both the reported results-matrix score and the training terminal (x W_T x tau x (1-uncontrolled))
+      success:      {score: "P.success_score", condition: "contact inside river polygon AND sink<=750 fpm AND pitch in [5.5,15] AND |roll|<=5 AND CAS<=125 AND gear up AND not severe", training_bonus: "q"}
+      hard_landing: {score: "P.hard_landing_cap * q", condition: "in the river but at least one gate failed (env reason lists which)"}
+      crash:        {score: "0.0", condition: "contact outside polygon, severe touchdown (>1500 fpm or >30 deg bank), overload/overspeed/timeout. TRAINING: -C only if ALSO uncontrolled (severe/overload/...); a gentle contact outside the polygon scores 0 with no penalty."}
+    gate_consistency_check: {sink_max_fpm: "limits['vs_fpm_max']", cas_cap_kt: "limits['airspeed_kt_max']", roll_gate_deg: "limits['wings_level_deg_max']"}
+
+  lga:
+    description: "Return to LaGuardia. Any of runways 4/13/22/31 is a success (landing runway is recorded)."
+    target_type: runway
+    params: &runway_params
+      target_type: runway
+      free_radius_m: 0.0
+      sink_pref_fpm: 360.0         # [V S9, S12 decision] 14 CFR 25.473(a)(3) 6 fps at design takeoff weight; Chip is over max landing weight
+      sink_max_fpm: 600.0          # [V S9, S12 decision] 25.473(a)(2) 10 fps = success limit (proxy for A320 MLG limit: TODO Airbus value)
+      roll_ideal_deg: 1.0          # [A]
+      roll_gate_deg: 5.0           # [A]
+      centerline_ideal_m: 5.0      # [A]
+      centerline_edge_m: 22.9      # [V] half of the 150 ft runway width
+      gear_not_down_factor: 0.5    # [A] belly landing at low sink is survivable but not a landing
+      q_exponents: {sink: 0.6, roll: 0.2, centerline: 0.2}   # [A]
+      # --- overrun partial credit (design doc: decays with exit speed and distance past the end). HUMAN DECISION 2026-11-21: accepted unchanged.
+      overrun_cap: 0.9             # [A] a perfect-looking overrun still scores < success (1.0)
+      overrun_speed_scale_kt: 50.0 # [A] Gaussian factor: 10 kt -> 0.96, 30 kt -> 0.70, 60 kt -> 0.24, 100 kt -> 0.02
+      overrun_dist_scale_end_m: 200.0   # [A] exponential factor: 25 m -> 0.88, 100 m -> 0.61, 300 m -> 0.22
+      overrun_dist_scale_side_m: 100.0  # [A] half the end scale: a lateral exit at speed has no overrun area and is worse
+      threshold_tolerance_m: null  # n/a: the env judges "on the runway" by the runway rectangle, no tolerance is used (variants/lga.yaml TODO is superseded)
+    quality:
+      let:
+        f_sink:   "interp(td_sink_rate_fpm, [V.sink_pref_fpm, V.sink_max_fpm, P.crash_vs_fpm], [1.0, 0.5, 0.0])"
+        f_roll:   "interp(abs(td_roll_deg), [V.roll_ideal_deg, V.roll_gate_deg, P.crash_roll_deg], [1.0, 0.5, 0.0])"
+        f_center: "interp(abs(td_lateral_m), [V.centerline_ideal_m, V.centerline_edge_m], [1.0, 0.5])"
+        f_gear:   "1.0 if gear_pos > 0.95 else V.gear_not_down_factor"
+      q: "f_sink ** V.q_exponents['sink'] * f_roll ** V.q_exponents['roll'] * f_center ** V.q_exponents['centerline'] * f_gear"
+    outcomes:
+      success:         {score: "P.success_score", condition: "good touchdown on a listed runway AND stopped (<1 kt) without leaving the runway", training_bonus: "q"}
+      overrun:
+        condition: "good touchdown, then left the runway end or side"
+        let:
+          v_e:  "exit_speed_kt if exit_speed_kt is not None else groundspeed_kt"
+          d_m:  "overrun_distance_m"
+          d_s:  "V.overrun_dist_scale_side_m if terminal_info['overrun_kind'] == 'side' else V.overrun_dist_scale_end_m"
+        score: "V.overrun_cap * exp(-(v_e / V.overrun_speed_scale_kt) ** 2) * exp(-d_m / d_s)"
+        formula_text: "score = 0.9 * exp(-(v_exit/50 kt)^2) * exp(-d/200 m)   (d_s = 100 m for a side exit)"
+      hard_landing:    {score: "P.hard_landing_cap * q", condition: "touchdown on a runway with sink > 600 fpm or gear not down"}
+      ditched_instead: {score: "0.0", condition: "controlled contact inside the river polygon (logged separately from crash)"}
+      crash:           {score: "0.0", condition: "any other contact, overload, timeout. TRAINING: -C only if also uncontrolled."}
+    gate_consistency_check: {sink_max_fpm: "limits['vs_fpm_max']"}
+
+  teb:
+    description: "Divert to Teterboro. Rwy 1 (ATC offer) or Rwy 19 (NTSB simulator)."
+    target_type: runway
+    params: *runway_params
+    quality:
+      let:
+        f_sink:   "interp(td_sink_rate_fpm, [V.sink_pref_fpm, V.sink_max_fpm, P.crash_vs_fpm], [1.0, 0.5, 0.0])"
+        f_roll:   "interp(abs(td_roll_deg), [V.roll_ideal_deg, V.roll_gate_deg, P.crash_roll_deg], [1.0, 0.5, 0.0])"
+        f_center: "interp(abs(td_lateral_m), [V.centerline_ideal_m, V.centerline_edge_m], [1.0, 0.5])"
+        f_gear:   "1.0 if gear_pos > 0.95 else V.gear_not_down_factor"
+      q: "f_sink ** V.q_exponents['sink'] * f_roll ** V.q_exponents['roll'] * f_center ** V.q_exponents['centerline'] * f_gear"
+    outcomes:
+      success:         {score: "P.success_score", condition: "good touchdown on Rwy 1 or 19 AND stopped (<1 kt) without leaving the runway", training_bonus: "q"}
+      overrun:
+        condition: "good touchdown, then left the runway end or side"
+        let:
+          v_e:  "exit_speed_kt if exit_speed_kt is not None else groundspeed_kt"
+          d_m:  "overrun_distance_m"
+          d_s:  "V.overrun_dist_scale_side_m if terminal_info['overrun_kind'] == 'side' else V.overrun_dist_scale_end_m"
+        score: "V.overrun_cap * exp(-(v_e / V.overrun_speed_scale_kt) ** 2) * exp(-d_m / d_s)"
+        formula_text: "score = 0.9 * exp(-(v_exit/50 kt)^2) * exp(-d/200 m)   (d_s = 100 m for a side exit)"
+      hard_landing:    {score: "P.hard_landing_cap * q", condition: "touchdown on a runway with sink > 600 fpm or gear not down"}
+      ditched_instead: {score: "0.0", condition: "controlled contact inside the river polygon (logged separately from crash)"}
+      crash:           {score: "0.0", condition: "any other contact, overload, timeout. TRAINING: -C only if also uncontrolled."}
+    gate_consistency_check: {sink_max_fpm: "limits['vs_fpm_max']"}
+    notes:
+      - "EMAS (LGA ends 215-327 ft; TEB Rwy 19 end 355 ft) is NOT modelled by the env, so an EMAS arrestor gets no credit: scores are conservative."
+      - "TEB displaced thresholds (770 ft Rwy 1, 767 ft Rwy 19): a touchdown short of the displaced threshold but on pavement counts as 'on the runway' in the env. HUMAN DECISION 2026-11-21: not penalised."
+
+# --------------------------------------------------------------------------------------------------------------------------
+episode_metrics:   # computed per episode by the Trainer from the logged reward_inputs; used by stage `advance_when`. Window stat = mean unless the rule says p95.
+                   # Reference implementation of ALL of them: rl_utils/rewards/us1549_reward.py::EpisodeMetrics. Metrics marked NEW must be added to the Trainer (trainer_contract T1).
+                   # "airborne step" = a control step with touchdown == False and on_ground == False.  `uncontrolled` = the derived value above on the outcome step.
+  loc_free_rate: "[existing] per episode: 1 if outcome_reason not in P.loc_reasons else 0"
+  controlled_contact_rate: "[NEW] per episode: 1 - uncontrolled evaluated on the outcome step (1 = the episode did not end by overload/overspeed/divergence/timeout/structural contact and any first contact had sink <= P.crash_vs_fpm and |roll| <= P.crash_roll_deg)"
+  controlled_arrival_rate: "[NEW] per episode: 1 if (controlled_contact_rate == 1) and (td_in_water_region [hudson] | td_runway is not None [lga, teb]) on the outcome step, else 0"
+  flight_time_s: "[NEW] per episode: (time_s of the LAST airborne step) - (time_s at reset, i.e. when the agent took control). 0 s shift for nodelay; in delay35 the replayed 35 s are excluded"
+  full_flight_rate: "[NEW] per episode: 1 if (loc_free_rate == 1) and (flight_time_s >= P.min_flight_s) else 0. (Severity of the contact is deliberately not part of it: see F6.)"
+  max_cas_kt: "[NEW] per episode: max of airspeed_kcas over airborne steps (rule stat: p95 over the window)"
+  frac_time_aoa_below_prot: "[existing] fraction of airborne steps with aoa_deg <= alpha_prot_deg"
+  frac_time_bank_le_45: "[existing] fraction of airborne steps with |roll_deg| <= 45"
+  max_nz_g: "[existing] per episode max of nz_g over airborne steps (rule stat: p95 over the window)"
+  frac_glide_time_in_band: "[existing] fraction of steps with flap_lever==0 and alt_agl_ft>600 where |airspeed_kcas - 205| <= 15"
+  mean_energy_sink_fpm_t60_150: "[existing] -slope of (alt_msl_ft + (airspeed_kcas*1.68781)^2/(2*32.174)) over steps with 60 <= time_s <= 150, ft/min (needs >= 20 samples spanning >= 30 s, else undefined = rule fails)"
+  target_area_contact_rate: "[existing] mean of [td_in_water_region (hudson) | td_runway is not None (lga, teb)] at episode end (kept for the trainer's plateau rule and for reporting; NOT used for advancing any more)"
+  success_rate: "[existing] mean of [outcome == 'success']"
+  mean_td_sink_rate_fpm: "[existing] mean td_sink_rate_fpm over episodes with a touchdown"
+  mean_score: "[existing] mean of the variant outcome score (no shaping) = the number that goes in the results matrix"
+  length_s: "[existing] time_s on the outcome step (includes the rollout on runways, and the 35 s replay in delay35)"
+  outcome_histogram: "[existing] counts of success/overrun/hard_landing/ditched_instead/crash (+ landing runway)"
+
+invariants:   # verified numerically by the reference self-check (rl_utils/rewards/us1549_reward.py); every item names its check
+  - "[I1] score(success)=1.0 > score(overrun) <= 0.9 ; score(hard_landing) <= 0.4 ; score(crash)=score(ditched_instead)=0.0  (_synthetic_terminal_checks)"
+  - "[I2] Overrun score is non-increasing in exit speed and in distance past the end (monotone grid check)."
+  - "[I3] Per stage: survival weight >= sum of time-scaled penalty weights, so the worst-case airborne step (every penalty saturated) is >= 0  (_budget_checks, _worst_case_flow_checks)"
+  - "[I4] Per stage: uncontrolled-ending penalty C >= max(C_min, sum |w_potential|); no positive terminal that is not time_neutral  (_budget_checks)"
+  - "[I11] v2.1 cross-length (A3): in stages 3-4, a success paid at t (+ an assumed 20 s rollout on runways, conservative: the env's kinematic rollout pays at touchdown, which scores identically because tau is taken at the payout step) beats a controlled off-target contact at ANY later T <= survival_cap_s, for t >= 60 s, on the DISCOUNTED return (the one PPO optimises; undiscounted, tau deliberately pays an early success less face value); no ending after the survival cap beats the same ending at the cap  (_cross_length_checks)"
+  - "[I5] Ladders (ideal flight of length t = 10..211.6 s, then an uncontrolled / controlled-off-target / ideal-success ending), every stage and variant: the return is STRICTLY INCREASING in t, undiscounted and discounted (gamma 0.998 per decision, 2 env steps per decision). An uncontrolled ending is strictly worse than a controlled off-target ending of the same length  (_ladder_checks)"
+  - "[I6] Scripted episodes, every stage x variant x fairness (nodelay, delay35): full nose-down dive scores STRICTLY BELOW zero input and strictly below 0, undiscounted AND discounted  (_env_checks)"
+  - "[I7] The stage-1 and stage-2 advance rules REJECT the dive and the nose-up policy; a 14 s dive counts as neither a controlled contact nor a full flight; the zero-input glide counts as a full flight in hudson; the 205-kt speed hold meets the flight-length rule  (_env_checks)"
+  - "[I8] Max non-terminal gain in stage 3 (potentials 2.5+1.5+1.5 + band 1.0 = 6.5) < min success terminal (W_T 5 + target_reached 2 = 7); stage 4: 3.5 < 10  (_budget_checks)"
+  - "[I9] All dense terms evaluate to finite numbers over scripted episodes in all 3 variants; variant gate numbers equal the env's `limits`; P.crash_vs_fpm / P.crash_roll_deg equal the env's; gamma_decision / action_repeat equal the trainer config; every advance-rule metric is defined in episode_metrics  (_consistency_checks, _static_checks)"
+  - "[I10] On the zero-input flight no single term exceeds 80 % of sum |terms| in any stage (Watchdog term_dominance threshold)  (_env_checks)"
+
+open_items:   # unknowns and decisions -- nothing here is invented
+  - "TODO(EnvBuilder): FBW alpha-protection thresholds are [A] 13/16 deg clean (+0.03 deg per deg flap); the REAL A320 values are 8/11 deg clean and 14.5/17.5 deg CONF 2 [V S2]. HUMAN DECISION 2026-11-21: keep the env's values, show an on-screen caveat (see summary section 3)."
+  - "TODO(human, optional): the trainer's gamma 0.998 means a terminal at 211 s is seen at 12 % of face value. v2 is designed to be correct at 0.998 (checked). A gamma of 0.999-0.9995 would make success terminals easier to learn; if you change it, change P.gamma_decision and P.gamma_shape with it (the self-check will tell you)."
+  - "TODO(human): the env glide_ratio_ref is 16 [A]; NTSB checklist 15.2 [V S3]; sim ~19-20 (measured). Affects only potential scaling."
+  - "TODO(source): runway flare/touchdown pitch band for LGA/TEB; A320 gear design sink rate (600/360 fpm are 14 CFR 25.473 proxies); A320 VMO and +2.5/-1.0 g limits (env values, not from a local source); CONF 3 F-speed/VLS at 151,000 lb."
+  - "TODO(env request, optional): expose river_edge_distance_m in reward_inputs so hudson can reward margin from the polygon edge (the polygon is hand-placed, +/-150 m [A])."
+  - "TODO(env, observation): in lga/teb the zero-input glide touches down at 1602 fpm because the automated gear drop adds drag. That is > crash_vs_fpm (1500), so ANY unflared runway arrival is classified uncontrolled/crash by the env. Stage 3 therefore needs at least a gentle flare to get a 'controlled arrival' in runway cells. This is the env's severity gate, not a reward choice; confirm it is intended."
+  - "variants/hudson.yaml, lga.yaml, teb.yaml still contain null TODOs (touchdown limits, threshold_tolerance_m). The env reads the numbers from scenario.yaml success_criteria; this file's `variants.*.params` are asserted equal to them. RECOMMEND the Research/EnvBuilder owner copies them into the variant yamls."

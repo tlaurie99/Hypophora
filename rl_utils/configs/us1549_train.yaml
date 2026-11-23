@@ -1,0 +1,47 @@
+# Trainer settings for episode us1549 (read by rl_utils/train.py).
+# Reward terms, stage criteria and eval seeds are NOT here: they come from rl_utils/rewards/us1549_reward.yaml
+# and scenario/us1549/scenario.yaml. Step counts are agent decisions (SB3 timesteps), not 10 Hz env steps.
+
+control:
+  action_repeat: 2            # [A] env runs at 10 Hz; the agent decides at 5 Hz (each action held for 2 env steps)
+
+ppo:                          # [A] standard continuous-control PPO settings, tuned only by the timing run
+  gamma: 0.998                # 5 Hz decisions: effective horizon ~500 decisions ~ 100 s (trainer_notes: long horizon needed)
+  gae_lambda: 0.95
+  learning_rate: 3.0e-4
+  n_steps: 1024               # per env, per rollout
+  batch_size: 512
+  n_epochs: 10
+  clip_range: 0.2
+  ent_coef: 0.0
+  max_grad_norm: 0.5
+  log_std_init: -0.5          # initial action std ~0.6 on a [-1, 1] stick
+  net_arch: [256, 256]
+  torch_threads: 2            # per training process
+
+shared:                       # stage_sharing in the reward spec: stages 1-2 trained once, then fine-tuned per cell
+  variant: hudson
+  fairness: nodelay
+  stages: [control, energy]
+
+eval:
+  every_steps: 50000          # eval + one metrics.jsonl line this often (Watchdog plateau = 20 lines = 1M steps)
+  window_episodes: 100        # training-episode window for the stage advance_when rules
+
+stages:                       # per-stage limits; a stage advances early when its advance_when criteria pass
+  control:    {min_steps: 50000,  max_steps: 1000000}
+  energy:     {min_steps: 100000, max_steps: 3000000}
+  navigation: {min_steps: 200000, max_frac_of_cell_budget: 0.4}
+  touchdown:  {min_steps: 200000, stop_success_rate: 0.80}   # stop_when in the reward spec
+
+# DECISION (human, 2026-11-21): set after the timing run. Steps for stages 3+4 in each of the 6 cells.
+# The trainer refuses to start a full run while this is null (use --stage-max-steps for a timing run).
+cell_budget_steps: 25000000   # HUMAN DECISION 2026-11-22: 25M (was 10M; attempt 2 stopped at ~7M on the plateau rule). ~5 h per cell at ~1,400 steps/s with 6 cells running
+
+plateau:                      # trainer-side stop rule for stages 3-4: window return stalls (advance / stop)
+  stop_enabled: false         # 2026-11-22: OFF. Attempt 2 cut navigation at 2.0M and touchdown at ~4M the first eval it was allowed to; exploration stages stay flat until the first arrivals. Stages now run to their caps (touchdown still stops at stop_success_rate). The watchdog still logs plateaus (info).
+  evals: 15                   # [A] consecutive evals without improvement
+  min_delta: 0.02             # [A] improvement in the window return that counts (or 2 % of |best|, whichever is larger)
+  min_frac_of_stage_cap: 0.5  # [A] review A8: a stage may stop on a plateau only after half its step cap
+
+checkpoint_every_steps: 250000

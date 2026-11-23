@@ -1,0 +1,17 @@
+# secrets
+.env
+.env.*
+.claude/settings.local.json
+# environments / caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# training outputs and live orchestrator state
+runs/
+orchestrator/checkpoints.sqlite*
+orchestrator/watch.log
+orchestrator/watch.pid
+orchestrator/cost_log.jsonl
+*.log
+*.pid

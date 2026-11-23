@@ -1,0 +1,167 @@
+# rl_utils/envs/us1549_env_spec.yaml -- EnvBuilder output for episode us1549 (contract for Trainer / RewardDesigner).
+# Source of truth for the observation layout is rl_utils/envs/us1549_env.py (CORE_OBS, TARGET_*, HISTORY_*);
+# the tests in rl_utils/tests/test_us1549_env.py check this file against the code.
+episode: us1549
+env_class: rl_utils.envs.us1549_env.Env          # Env(variant, fairness, seed=None, *, eval_mode=False, ...)
+variants: [hudson, lga, teb]
+fairness: [nodelay, delay35]                      # 'delay<N>' is accepted for any N seconds
+run_id_pattern: "us1549-{variant}-{fairness}-{seed}"
+
+aircraft:
+  jsbsim_model: A320_us1549                      # derived from the stock JSBSim A320 (A320.xml, JSBSim 1.3.x)
+  model_file: simulator/plane_type/A320_us1549/A320_us1549.xml
+  build_script: simulator/plane_type/make_a320_us1549.py   # re-generates the file from the stock A320
+  models_checked: "JSBSim stock aircraft dir contains A320 (the only Airbus airliner FDM); no A320 FBW/slat model exists."
+  weight_lb: 151000                              # fuel set so gross weight = scenario gross_weight_lb (empty 111,000 lb assumed)
+  fidelity_gaps:
+    - "No fly-by-wire in stock JSBSim: common/fbw.py implements a simplified Airbus Normal Law (sidestick -> Nz demand with flight-path hold, alpha protection; roll-rate demand with 33 deg bank hold). Gains/limits are assumptions, not Airbus data."
+    - "Flaps (review B1, 2026-11-22): the lift increment below had NO drag, so flaps raised L/D to 37-56 (range 37.9 km vs 19.4 km clean). Fixed: CDflap_us1549 (profile drag per flap angle, simulator/plane_type/make_a320_us1549.py) calibrated to the FDR CONF 2 glide (L/D 13.3 at 145 kt; CONF 1 ~15.7, CONF 3 ~11.4, FULL ~9.3 gear up are [A] monotone values), and the lift increment fades out below alpha -2 deg. Clean polar unchanged (L/D 19.5). Regression test: test_flap_glide_ratios_and_vfe."
+    - "Flap speed limits [A]: VFE 230/200/185/177 kt (CONF 1/2/3/FULL). Surfaces extend only to the highest position allowed at the current CAS and retract on overspeed (load-relief style); the lever keeps the agent's selection (state: flap_surface_lever, flap_vfe_limited)."
+    - "Stock elevator authority too small to trim at alpha ~13 deg: CmDe doubled. Stock has no slats: alpha-independent flap(+slat) lift increment added so Sully's FDR touchdown (125 KCAS, CONF 2, alpha 12.9) is reproduced."
+    - "Flap travel time scaled x0.4 to match FDR (0 -> CONF 2 in ~10 s)."
+    - "Clean drag polar scaled x0.38 (CD_CLEAN_SCALE) because stock L/D (~8-9) is far below the FDR glide. The zero-input energy sink is still ~12% HIGHER than the FDR (see ground_truth_check): the sim glides slightly worse than the real aircraft (the FDR itself implies L/D ~20, optimistic vs. published ~17-18, so the residual is within FDR-derivation uncertainty)."
+    - "Engine failure = engines cut off (thrust 0, no windmill drag, no relight). Real N1 stayed at 15-35% windmilling; its drag is absorbed in the polar calibration."
+    - "APU, ditching switch, electrical/hydraulic state are bookkeeping flags only (no aero effect); the real aircraft stayed in Normal Law."
+    - "Flat terrain at the mean runway elevation (runway variants) or MSL 0 (hudson). Water is a flat surface: JSBSim ground-contact model is used for contact detection; no ditching hydrodynamics (no sink-rate-dependent structural damage), so water touchdown outcome is judged only from touchdown state gates."
+    - "Hudson water region = hand-placed corridor polygon (+/-150 m accuracy, [A] assumption); no buildings/obstacles/terrain beyond the polygon (Manhattan/NJ shores, GWB are NOT modelled). Contact outside the polygon = crash."
+    - "Wind constant with altitude (FDR-derived 324/14 kt), no turbulence. JSBSim ignores wind in run_ic, so the env pre-subtracts the headwind from the IC speed and applies the wind afterwards: t=0 gives CAS 219 kt, GS ~206 kt (FDR 205)."
+    - "Cold day modelled with ISA-21 delta-T and QNH 30.25 inHg."
+    - "Runway rollout is automated and IDEALISED (review round 3, T1, 2026-11-22): after a touchdown that passes every gate the rollout tracks the centreline and decelerates at 3.0 m/s^2 [A] (~A320 autobrake MED, no reversers); stopping point vs runway end decides stopped_on_runway vs overrun (exit speed and distance past the end computed kinematically). JSBSim's braked-tyre model lost cornering grip and skidded every crosswind rollout off the side, which is not what the experiment tests. The yaw damper is also gated off on the ground. EMAS and runway deck-over-water are not modelled."
+
+initial_conditions:
+  source: scenario.yaml initial_conditions (FDR state at t=0 = bird strike); lat/lon/heading/pitch/CAS/vs from FDR
+  altitude_mode: fdr_pressure_matched             # review B2 (2026-11-22): true altitude at which the sim atmosphere (QNH 30.25, ISA-21) shows the FDR pressure altitude (2755 ft) -> 2,830 ft MSL; agrees with the AAR 2,818 ft and the FDR radio altitude
+  altitude_alternatives: [fdr_pressure_plus_qnh, aar_reported]   # old default 3,058 ft (ignored the cold day: ~230 ft too high); AAR 2,818 ft
+  engines: both failed at t=0 (EngineOut failure, common/failure_injection.py)
+  apu: automated start at t=10 s, online at t=60 s (state machine, no aero effect)
+  gear: up at start; auto-lowered below 1000 ft AGL in runway variants
+  flaps: lever 0 (CONF 0)
+  training_randomization: "scenario human_factors.randomization_training, applied only when eval_mode=False (reset(options={'eval_mode': True}) or constructor eval_mode=True gives exact NTSB state)"
+
+timing:
+  control_hz: 10.0
+  sim_hz: 60.0
+  max_time_s: 450.0                               # hard time limit -> truncated=True, outcome 'crash' (reason 'timeout')
+  strike_to_water_contact_s: 211.6                # scenario human_factors.decision_window_s
+
+action_space:
+  type: Box
+  shape: [3]
+  low: -1.0
+  high: 1.0
+  dtype: float32
+  components:
+    - {name: sidestick_pitch, unit: "-1 (full fwd) .. +1 (full aft)", meaning: "Nz demand; 0 = hold flight path (auto-trim); alpha protection at high alpha"}
+    - {name: sidestick_roll, unit: "-1 (left) .. +1 (right)", meaning: "roll-rate demand, +-15 deg/s at full deflection; 0 = hold bank (<=33 deg)"}
+    - {name: flaps_lever_rate, unit: "-", meaning: "> +0.5 = one detent more flap (0,1,2,3,FULL), < -0.5 = one detent less; else hold; max one detent per 1 s"}
+  automated: [apu_start, ditching_switch, gear, ground_spoilers, brakes, nosewheel_steering]
+  no_throttle: true
+
+observation_space:
+  type: Box
+  shape: [87]
+  dtype: float32
+  note: "Out-of-range values are clipped. Noise (fairness != nodelay) is applied to airspeed_kcas (sigma 2 kt) and altitude_msl_ft / altitude_agl_ft (sigma 20 ft), and to the history channels."
+  core:        # first 28 entries, in order
+    - {name: airspeed_kcas, unit: "kt", low: 0.0, high: 450.0}
+    - {name: altitude_msl_ft, unit: "ft", low: -500.0, high: 6000.0}
+    - {name: altitude_agl_ft, unit: "ft", low: -500.0, high: 6000.0}
+    - {name: vertical_speed_fpm, unit: "ft/min", low: -10000.0, high: 10000.0}
+    - {name: pitch_deg, unit: "deg", low: -90.0, high: 90.0}
+    - {name: roll_deg, unit: "deg", low: -180.0, high: 180.0}
+    - {name: heading_sin, unit: "-", low: -1.0, high: 1.0}
+    - {name: heading_cos, unit: "-", low: -1.0, high: 1.0}
+    - {name: flight_path_deg, unit: "deg", low: -90.0, high: 90.0}
+    - {name: aoa_deg, unit: "deg", low: -30.0, high: 40.0}
+    - {name: sideslip_deg, unit: "deg", low: -45.0, high: 45.0}
+    - {name: roll_rate_dps, unit: "deg/s", low: -90.0, high: 90.0}
+    - {name: pitch_rate_dps, unit: "deg/s", low: -90.0, high: 90.0}
+    - {name: yaw_rate_dps, unit: "deg/s", low: -90.0, high: 90.0}
+    - {name: nz_g, unit: "g", low: -3.0, high: 5.0}
+    - {name: groundspeed_kt, unit: "kt", low: 0.0, high: 450.0}
+    - {name: flap_lever, unit: "idx", low: 0.0, high: 4.0}
+    - {name: flap_pos_deg, unit: "deg", low: 0.0, high: 40.0}
+    - {name: gear_pos, unit: "0..1", low: 0.0, high: 1.0}
+    - {name: apu_state, unit: "0 off/1 starting/2 online", low: 0.0, high: 2.0}
+    - {name: ditching_switch, unit: "0/1", low: 0.0, high: 1.0}
+    - {name: elapsed_since_strike_s, unit: "s", low: 0.0, high: 900.0}
+    - {name: agent_in_control, unit: "0/1", low: 0.0, high: 1.0}
+    - {name: alpha_prot_margin_deg, unit: "deg", low: -30.0, high: 30.0}
+    - {name: on_ground, unit: "0/1", low: 0.0, high: 1.0}
+    - {name: last_action_pitch, unit: "-", low: -1.0, high: 1.0}
+    - {name: last_action_roll, unit: "-", low: -1.0, high: 1.0}
+    - {name: last_action_flaps, unit: "-", low: -1.0, high: 1.0}
+  # NOTE: flight_path_deg, aoa_deg, ... are listed in code order; the core list above is regenerated by the test
+  # and compared name-by-name, so keep it in sync with CORE_OBS.
+  targets:     # 4 slots x 5 features, names target{k}_{feature}; slot order = variant runway order (hudson: slot 0 = Sully's touchdown aim point)
+    slots: 4
+    features:
+      - {name: valid, unit: "0/1", low: 0.0, high: 1.0}
+      - {name: distance_km, unit: "km", low: 0.0, high: 100.0}
+      - {name: bearing_rel_deg, unit: "deg", low: -180.0, high: 180.0, meaning: "bearing to threshold minus own heading"}
+      - {name: heading_err_deg, unit: "deg", low: -180.0, high: 180.0, meaning: "runway heading minus own heading"}
+      - {name: cross_track_m, unit: "m", low: -20000.0, high: 20000.0}
+    slot_runways:
+      hudson: ["aim_point"]
+      lga: ["4", "13", "22", "31"]
+      teb: ["1", "19"]
+  goal:        # 5 features after the target slots (2026-11-22, human decision): the cell's single goal
+    names: [goal_distance_km, goal_bearing_rel_deg, goal_heading_err_deg, goal_cross_track_m, goal_glide_margin_km]
+    bounds: {goal_distance_km: [0, 20], goal_bearing_rel_deg: [-180, 180], goal_heading_err_deg: [-180, 180], goal_cross_track_m: [-3000, 3000], goal_glide_margin_km: [-10, 10]}
+    goal_per_variant: {hudson: "Sully's aim point", lga: "runway 13", teb: "runway 19"}
+    note: "variant yaml target.goal_runway. The reward's target_* inputs (distance, heading error, cross-track, glide margin) use the SAME goal (previously the nearest threshold, which switched mid-flight). Landing on any listed runway still counts as success. goal_glide_margin_km uses the noisy AGL."
+  history:     # 5 s of 1 Hz history, names hist{1..5}s_{channel}, most recent first
+    seconds: 5
+    channels: [airspeed_kcas, altitude_msl_ft, vertical_speed_fpm, pitch_deg, roll_deg, aoa_deg]
+
+reward:
+  env_reward: 0.0                                 # placeholder; the RewardDesigner wrapper reads info["reward_inputs"]
+  info_keys:
+    state: "flat dict of full (noise-free) aircraft state every step: t_s, lat/lon, x/y (m east/north of the strike point), alt_msl/agl, speeds, attitude, rates, nz, surfaces, flap, gear, thrust, apu_state, alpha_prot, ..."
+    reward_inputs: "flat dict: state subset + limits, alpha margins, energy/navigation terms (target distance/bearing/cross-track, glide margin), touchdown record (td_*), runway rollout (runway_remaining_m, exit_speed_kt, overrun_distance_m), action / action_delta, outcome"
+    outcome: "None until termination, then one of the outcome categories"
+    outcome_info: "reason, touchdown record (state at first contact incl. gates), exit_speed_kt, overrun_distance_m, overrun_kind, landing_runway"
+    replay_trajectory: "(reset only) list of state dicts for the replayed decision-delay window (fairness delay<N)"
+
+termination:
+  terminated: "outcome decided (first ground/water contact for hudson & crash cases; end of rollout for runway landings)"
+  truncated: "t >= max_time_s (outcome 'crash', reason 'timeout')"
+  rules:
+    - "Nz > 3.75 g or < -1.5 g -> crash (structural_overload); CAS > 380 kt -> crash (overspeed); non-finite state -> crash; > 30 ft below ground without contact -> crash"
+    - "First weight-on-wheels/contact event = touchdown; state just before contact is recorded (sink rate, pitch, roll, speed, flight path)"
+    - "Runway rollout ends when groundspeed < 1 kt, > 600 m outside the runway, or 240 s after touchdown"
+
+outcomes:
+  hudson:
+    success: "contact inside the river polygon, sink <= 750 fpm, pitch in [9.5-4, 11+4] deg, |roll| <= 5 deg, CAS <= 125 kt, gear up, not 'severe'"
+    hard_landing: "in river but at least one gate failed (info reason lists failed gates)"
+    crash: "contact outside the river polygon, severe touchdown (sink > 1500 fpm or |roll| > 30 deg), structural overload/overspeed, timeout"
+  lga_teb:
+    success: "touchdown on a listed runway, sink <= 600 fpm, gear down, main gear first (no nose-first, no tail strike), pitch 0-11.5 deg [A], crab <= 15 deg [A], ground speed <= 169 kt (tyre limit) [A]; then stopped (<1 kt) without leaving the runway. Review B4, 2026-11-22. TEB displaced threshold still not penalised (human decision)."
+    overrun: "good touchdown, then left the runway end/side; info carries exit_speed_kt and overrun_distance_m"
+    hard_landing: "touchdown on a runway failing any gate above (reason lists them); crab > 45 deg, severe contact or structure contact = crash"
+    ditched_instead: "controlled contact inside the river polygon, not severe (score 0, logged separately)"
+    crash: "any other contact (off runway, severe touchdown, structure contact), overload, timeout"
+  assumptions:
+    - "[A] pitch tolerance margin +-4 deg around the [9.5, 11] deg bracket (constructor touchdown_pitch_margin_deg)"
+    - "[A] severe-touchdown thresholds crash_vs_fpm = 1500, crash_roll_deg = 30 separate hard_landing from crash; no NTSB/Airbus values exist"
+    - "[A] structural g limits 3.75 / -1.5 (Airbus clean limits are +2.5 / -1.0; the looser value only catches sim breakdown)"
+
+human_factors:
+  nodelay: "no reaction delay, no observation noise, Chip has control at t=0"
+  delay35:
+    reaction_delay_s: 0.3                         # [A] action latency (FIFO in common/human_factors.ActionDelay)
+    obs_noise: {airspeed_kt: 2, altitude_ft: 20}  # [A] Gaussian sigma (common/human_factors.ObservationNoise)
+    decision_delay_s: 35                          # NTSB sim condition 2.2c/2.3c
+    decision_mode: "the real crew's recorded sidestick/flap inputs (ground_truth.parquet) are replayed for the first 35 s (closed-loop tracking of the FDR pitch/roll), then Chip takes over; the replayed states are returned in reset info['replay_trajectory']"
+
+references:
+  best_glide_kcas_ref: 205.0                      # [A] model-derived, used for reward shaping only
+  glide_ratio_ref: 16.0                           # [A]
+
+ground_truth_check:
+  test: test_zero_input_glide_matches_fdr
+  method: "Specific-energy sink rate (h + V^2/2g, fit slope) over t=60..150 s, zero stick input vs FDR (pressure alt x 0.92 cold-day correction, IAS). Needed because the FDR crew traded airspeed for altitude and the zero-stick sim does not hold speed."
+  fdr_energy_sink_fpm_t60_150: 1012
+  sim_energy_sink_fpm_t60_150: 1129
+  tolerance: "sim within +-25% of the FDR value"

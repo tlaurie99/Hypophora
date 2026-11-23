@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chip · Mission Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <div>
+      <div class="brand-title" id="ep-title">Episode</div>
+      <div class="brand-sub mono" id="ep-id">—</div>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs" role="tablist"></nav>
+  <div class="live mono" id="live"><span class="dot"></span><span id="live-text">connecting…</span></div>
+</header>
+
+<section class="statusbar" id="statusbar"></section>
+
+<main id="views"></main>
+
+<div class="modal" id="modal" hidden>
+  <div class="modal-card">
+    <div class="modal-head"><span class="mono" id="modal-title"></span>
+      <div class="modal-actions"><a id="modal-raw" target="_blank" rel="noopener">raw ↗</a><button id="modal-close" aria-label="Close">✕</button></div>
+    </div>
+    <div class="modal-body md" id="modal-body"></div>
+  </div>
+</div>
+
+<script src="core.js"></script>
+<script src="tabs/training.js"></script>
+<script src="tabs/reward.js"></script>
+<script src="tabs/flights.js"></script>
+<script src="tabs/episode.js"></script>
+<script src="tabs/assumptions.js"></script>
+<script>App.start();</script>
+</body>
+</html>
