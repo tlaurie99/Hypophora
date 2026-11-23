@@ -6,9 +6,9 @@ control:
   action_repeat: 2            # [A] env runs at 10 Hz; the agent decides at 5 Hz (each action held for 2 env steps)
 
 ppo:                          # [A] standard continuous-control PPO settings, tuned only by the timing run
-  # HUMAN DECISION 2026-11-23 (branch recurrent-ppo): try sb3-contrib RecurrentPPO (LSTM policy + LSTM critic).
-  # Two-phase MLP PPO collapsed its action std to ~0.05 and only hudson-nodelay ever reached the goal. "ppo" restores MLP PPO.
-  algo: recurrent_ppo
+  # HUMAN DECISION 2026-11-23: algorithm. "recurrent_ppo" = sb3-contrib RecurrentPPO (LSTM actor + LSTM critic); smoke
+  # test ~180 steps/s vs ~1,400 for MLP. This round: MLP PPO with the anti-collapse settings below (TRY_LIST.md #2/#8/#9).
+  algo: ppo
   recurrent:                  # used only when algo = recurrent_ppo
     lstm_hidden_size: 128
     n_lstm_layers: 1
@@ -23,9 +23,11 @@ ppo:                          # [A] standard continuous-control PPO settings, tu
   learning_rate: 3.0e-4
   n_steps: 1024               # per env, per rollout
   batch_size: 512
-  n_epochs: 10
+  n_epochs: 7                 # HUMAN DECISION 2026-11-23: 10 -> 7 (more epochs per batch collapsed faster, Moalla et al.)
   clip_range: 0.2
-  ent_coef: 0.0
+  ent_coef: 0.003             # HUMAN DECISION 2026-11-23: 0.0 -> 0.003. Two-phase run: action std fell 0.49 -> 0.06 with nothing
+                              # resisting it (Hudson collapsed at std ~0.10, so a 0.1 std floor would not have helped)
+  target_kl: 0.02             # HUMAN DECISION 2026-11-23: stop an update's epochs early when approx_kl > 1.5 x 0.02 (SB3)
   max_grad_norm: 0.5
   log_std_init: -0.5          # initial action std ~0.6 on a [-1, 1] stick
   net_arch: [256, 256]

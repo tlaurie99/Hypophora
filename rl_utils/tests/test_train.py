@@ -63,9 +63,9 @@ def test_end_to_end_tiny_run(monkeypatch):   # ~1 min
     assert len(list((d / "trajectories").glob("ep_*.parquet"))) == 5
     lines = [json.loads(x) for x in (d / "metrics.jsonl").read_text().splitlines()]
     assert {m["stage"] for m in lines} == {"navigation", "touchdown"}
-    # RecurrentPPO + obs-only VecNormalize (train config 2026-11-23): per-update diagnostics and feature probes logged,
-    # obs stats saved beside every checkpoint
-    assert s["algo"] == "recurrent_ppo"
+    # MLP PPO + obs-only VecNormalize + ent_coef/target_kl (train config 2026-11-23): per-update diagnostics and
+    # feature probes logged, obs stats saved beside every checkpoint
+    assert s["algo"] == "ppo"
     for m in lines:
         dg = m["ppo_diag"]
         assert dg["n_updates"] >= 1
@@ -138,23 +138,23 @@ def test_watchdog_navigation_stall_alerts_are_info_once():
     assert not [e for e in early if e["kind"].startswith("nav_")]                                   # too early to judge
 
 
-def test_end_to_end_tiny_run_mlp_ppo(monkeypatch):   # ~1 min: algo "ppo" (MLP) without obs normalisation still works
+def test_end_to_end_tiny_run_recurrent_ppo(monkeypatch):   # ~1 min: algo "recurrent_ppo" without obs normalisation
     orig = T.Trainer.__init__
 
     def init(self, args):
         orig(self, args)
-        self.cfg["ppo"]["algo"] = "ppo"
+        self.cfg["ppo"]["algo"] = "recurrent_ppo"
         self.cfg["ppo"]["normalize_obs"] = False
 
     monkeypatch.setattr(T.Trainer, "__init__", init)
-    rid = "_pytest-train-mlp"
+    rid = "_pytest-train-rppo"
     shutil.rmtree(run_dir(rid), ignore_errors=True)
     monkeypatch.setattr("sys.argv", ["train", "--episode", "us1549", "--variant", "hudson", "--fairness", "nodelay",
                                      "--run-id", rid, "--n-envs", "1", "--stage-max-steps", "1024"])
     T.main()
     d = run_dir(rid)
     s = json.loads((d / "eval_summary.json").read_text())
-    assert s["algo"] == "ppo"
+    assert s["algo"] == "recurrent_ppo"
     lines = [json.loads(x) for x in (d / "metrics.jsonl").read_text().splitlines()]
     assert all("pi_feature_rank" in m["ppo_diag"] and "approx_kl" in m["ppo_diag"] for m in lines)
     assert not list((d / "checkpoints").glob("*.vecnormalize.pkl"))
@@ -169,3 +169,23 @@ def test_policy_health_probes():
     assert effective_rank(rng.normal(size=(500, 64))) > 40
     h = rng.normal(size=(200, 10)); h[:, :3] = 0.0
     assert abs(dormant_fraction([h]) - 0.3) < 1e-9
+
+
+def test_new_model_uses_anti_collapse_settings():
+    import types
+    t = T.Trainer.__new__(T.Trainer)
+    import yaml
+    from orchestrator.paths import ROOT
+    t.cfg = yaml.safe_load((ROOT / "rl_utils" / "configs" / "us1549_train.yaml").read_text(encoding="utf-8"))
+    t.args = types.SimpleNamespace(seed=0, n_envs=1)
+    t.repeat = int(t.cfg["control"]["action_repeat"])
+    t.ep = "us1549"
+    venv = t.vec_env("hudson", "nodelay", "navigation")
+    try:
+        m = t._new_model(venv)
+        p = t.cfg["ppo"]
+        assert m.ent_coef == p["ent_coef"] and m.target_kl == p["target_kl"] and m.n_epochs == p["n_epochs"]
+        from stable_baselines3.common.vec_env import VecNormalize
+        assert isinstance(venv, VecNormalize) and venv.norm_obs and not venv.norm_reward
+    finally:
+        venv.close()

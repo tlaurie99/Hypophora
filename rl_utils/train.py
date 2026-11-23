@@ -743,7 +743,7 @@ class Trainer:
         return cls(policy, venv, gamma=p["gamma"], gae_lambda=p["gae_lambda"], learning_rate=p["learning_rate"],
                    n_steps=p["n_steps"], batch_size=p["batch_size"], n_epochs=p["n_epochs"], clip_range=p["clip_range"],
                    ent_coef=p["ent_coef"], max_grad_norm=p["max_grad_norm"], seed=self.args.seed, device="cpu",
-                   policy_kwargs=pk, verbose=0)
+                   target_kl=p.get("target_kl"), policy_kwargs=pk, verbose=0)
 
     def _train_shared(self, d: Path, sh: dict) -> None:
         stages = list(sh["stages"])
