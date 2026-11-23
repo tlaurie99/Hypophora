@@ -1,5 +1,5 @@
 /* Training tab — run matrix, shared stages 1–2, per-cell stages 3–4 overlays, policy health.
- * Reads only /api/state, /api/metrics?src=…, /api/reward_spec. Contract: see core.js header. */
+ * Reads only /api/state, /api/metrics?src=…, /api/diag?src=…, /api/reward_spec. Contract: see core.js header. */
 (function () {
   const { fmt, colors } = App;
   const OUTCOMES = ["success", "overrun", "hard_landing", "ditched_instead", "crash"];
@@ -183,6 +183,14 @@
   #view-training .check .mk{font-family:var(--mono);width:14px;display:inline-block}
   #view-training .focus-ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   #view-training .seg{flex-wrap:wrap}
+  #view-training .dgs{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;white-space:nowrap}
+  #view-training .dgs::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--text-muted);flex:none}
+  #view-training .dgs.good::before{background:var(--good)} #view-training .dgs.warn::before{background:var(--warning)} #view-training .dgs.bad::before{background:var(--critical)}
+  #view-training .dgs .lb{font-family:var(--sans,inherit);font-size:11px;color:var(--text-secondary)}
+  #view-training .dg-fix{font-size:12px;color:var(--text-secondary);margin-top:8px;line-height:1.45}
+  #view-training .dg-fix b{color:var(--text-primary);font-weight:500}
+  #view-training .dg-verdict{margin:0 0 8px}
+  #view-training .src-tag{font-size:11px;color:var(--text-muted)}
   `;
 
   function chartBox(id, cls = "") { return `<div class="chart-box ${cls}"><canvas id="${id}"></canvas></div>`; }
@@ -224,7 +232,26 @@
         <div class="card">${chartCard("tr-ph-ent", "Normalised entropy", "")}</div>
         <div class="card">${chartCard("tr-ph-std", "Action σ (mean over 3 axes)", "")}</div>
         <div class="card">${chartCard("tr-ph-fps", "Throughput (steps/s)", "")}</div>
-      </div>`;
+      </div>
+
+      <div class="section-head"><div><h3>PPO update diagnostics · checklist</h3>
+        <p class="lede" id="tr-dg-lede">What the gradient updates looked like, to pinpoint why a policy collapses. Click a row to focus a cell.</p></div></div>
+      <div class="card" style="margin-bottom:12px"><div class="table-wrap"><table class="t matrix dg">
+        <thead><tr><th>Cell</th><th>Source</th><th>1 · approx_kl spikes</th><th>2 · Explained variance</th><th>3 · Entropy jumps</th><th>4 · Clip fraction</th><th>5 · Feature rank</th><th>6 · Dead units</th><th>Collapse order</th></tr></thead>
+        <tbody id="tr-dg-table"></tbody></table></div></div>
+      <div class="grid g4" id="tr-dg-charts"></div>`;
+    root.querySelector("#tr-dg-charts").innerHTML = DIAG_CHECKS.map((c) => `<div class="card">
+        <div class="verdict dg-verdict" id="tr-dg-v-${c.id}"><span>No data</span></div>
+        ${chartCard(`tr-dg-${c.id}`, `${c.n} · ${c.chartTitle}`, "")}
+        <div class="dg-fix">${c.cause} → <b>${c.fix}</b></div></div>`).join("") +
+      `<div class="card">${chartCard("tr-dg-succ", "Success / arrival rate (train window)", "")}<div class="dg-fix">For lining up a collapse with the checks.</div></div>
+       <div class="card"><div class="ch-title"><span>Collapse mechanism</span></div><div class="verdict dg-verdict" id="tr-dg-mech"><span>No data</span></div>
+         <div class="dg-fix" id="tr-dg-mech-why"></div>
+         <div class="dg-fix">Representation collapse: actor feature rank falls <b>and</b> approx_kl spikes <b>before</b> the returns fall.</div></div>`;
+    root.querySelector("#tr-dg-table").addEventListener("click", (e) => {
+      const tr = e.target.closest("tr.row"); if (!tr) return;
+      focus = tr.dataset.src; render();
+    });
     root.querySelector("#tr-matrix").addEventListener("click", (e) => {
       const tr = e.target.closest("tr.row"); if (!tr) return;
       focus = tr.dataset.src; render();
@@ -504,6 +531,173 @@
     set("tr-ph-fps", last.chunk_fps != null ? fmt.int(last.chunk_fps) : "");
   }
 
+  // ------------------------------------------------------------------ PPO update diagnostics checklist
+  const diagCache = {};   // src -> {t, lines}: checkpoint-replay diagnostics (tools/backfill_ppo_diag.py)
+  async function fetchDiag(src) {
+    const c = diagCache[src];
+    if (c && (c.inflight || Date.now() - c.t < 60000)) return;
+    diagCache[src] = { ...(c || { lines: [], t: 0 }), inflight: true };
+    try { const r = await App.api(`/api/diag?src=${encodeURIComponent(src)}`); diagCache[src] = { t: Date.now(), lines: r.lines || [] }; }
+    catch (e) { diagCache[src] = { t: Date.now(), lines: (c && c.lines) || [] }; }
+  }
+  /** Per-update diagnostics of a source: the trainer's own logged `ppo_diag` (every update, aggregated per 50k-step
+   *  eval) when present, else the checkpoint replay (one real PPO update replayed from each saved checkpoint). */
+  function diagOf(src) {
+    const logged = linesOf(src).filter((l) => l.ppo_diag && l.ppo_diag.n_updates)
+      .map((l) => ({ timesteps: l.timesteps, stage: l.stage, ...l.ppo_diag }));
+    if (logged.length) return { kind: "logged", rows: logged };
+    const bf = (diagCache[src] && diagCache[src].lines) || [];
+    return { kind: bf.length ? "replay" : "none", rows: bf };
+  }
+  const SRC_LABEL = { logged: "logged every update", replay: "replayed from checkpoints", none: "—" };
+  const entropyOf = (r) => (r.entropy_loss != null ? -r.entropy_loss : null);   // SB3 entropy_loss = −mean entropy (nats)
+  /** change in policy entropy over the trailing ≤1M steps, at each row */
+  function entropyDelta(rows, i) {
+    const e = entropyOf(rows[i]); if (e == null) return null;
+    let j = i; while (j > 0 && rows[i].timesteps - rows[j - 1].timesteps <= 1.0e6) j--;
+    if (j === i) return null;
+    const e0 = entropyOf(rows[j]); return e0 == null ? null : e - e0;
+  }
+  const DIAG_CHECKS = [
+    { id: "kl", n: 1, chartTitle: "approx_kl (max per update batch)", val: (rows, i) => rows[i].approx_kl_max ?? rows[i].approx_kl,
+      warn: 0.03, bad: 0.05, up: true, f: (v) => fmt.num(v, 4),
+      cause: "Learning rate or clip range too large.", fix: "Add LR annealing and target_kl." },
+    { id: "ev", n: 2, chartTitle: "Explained variance (min)", val: (rows, i) => rows[i].explained_variance_min ?? rows[i].explained_variance,
+      warn: 0.5, bad: 0.0, up: false, f: (v) => fmt.num(v, 2),
+      cause: "Critic failing to predict returns.", fix: "Normalise rewards, separate actor/critic networks, or increase critic capacity." },
+    { id: "ent", n: 3, chartTitle: "Policy entropy (nats)", val: (rows, i) => { const d = entropyDelta(rows, i); return d == null ? null : Math.abs(d); },
+      plot: (rows, i) => entropyOf(rows[i]), warn: 0.75, bad: 1.5, up: true, f: (v) => `Δ${fmt.num(v, 2)}`,
+      cause: "Exploration destabilising (|Δ entropy| over 1M steps).", fix: "Clamp log_std or anneal ent_coef." },
+    { id: "clip", n: 4, chartTitle: "Clip fraction (max)", val: (rows, i) => rows[i].clip_fraction_max ?? rows[i].clip_fraction,
+      warn: 0.3, bad: 0.5, up: true, f: (v) => fmt.pct(v, 0),
+      cause: "Updates keep hitting the trust-region boundary.", fix: "Reduce learning rate or increase batch size." },
+    { id: "rank", n: 5, chartTitle: "Feature rank (srank / width, last hidden layer)", val: (rows, i) => rankVsPeak(rows, i),
+      warn: 0.75, bad: 0.5, up: false, f: (v) => `${fmt.pct(v, 0)} of peak`,
+      series: [["Actor", (r) => r.pi_feature_rank_frac, null, []], ["Critic", (r) => r.vf_feature_rank_frac, "--series-5", [4, 3]]],
+      opt: { yMin: 0, yMax: 1, rate: true },
+      cause: "Actor features collapsing (rank vs its own peak so far).", fix: "Fewer epochs / PFO, weight clipping, shrink-and-perturb or L2-to-init." },
+    { id: "dead", n: 6, chartTitle: "Dormant + saturated units", val: (rows, i) => deadFrac(rows[i]),
+      warn: 0.10, bad: 0.25, up: true, f: (v) => fmt.pct(v, 0),
+      series: [["Actor dormant", (r) => r.pi_dormant_frac, null, []], ["Actor saturated", (r) => r.pi_saturated_frac, null, [2, 2]],
+        ["Critic dormant", (r) => r.vf_dormant_frac, "--series-5", []], ["Critic saturated", (r) => r.vf_saturated_frac, "--series-5", [2, 2]]],
+      opt: { yMin: 0, sMax: 0.3, rate: true },
+      cause: "Units no longer respond (dormant: E|h| ≤ 2.5 % of the layer mean; saturated: tanh stuck at ±1). Worse of actor/critic.",
+      fix: "Regenerative fixes: shrink-and-perturb, partial resets, L2 toward init." },
+  ];
+  function rankVsPeak(rows, i) {
+    const v = rows[i].pi_feature_rank_frac; if (v == null) return null;
+    let peak = 0; for (let j = 0; j <= i; j++) if (rows[j].pi_feature_rank_frac != null) peak = Math.max(peak, rows[j].pi_feature_rank_frac);
+    return peak > 0 ? v / peak : null;
+  }
+  function deadFrac(r) {
+    const a = (r.pi_dormant_frac ?? 0) + (r.pi_saturated_frac ?? 0), b = (r.vf_dormant_frac ?? 0) + (r.vf_saturated_frac ?? 0);
+    return r.pi_dormant_frac == null && r.vf_dormant_frac == null ? null : Math.max(a, b);
+  }
+  /** first step the actor rank fell below 75 % of peak, the first KL warn, and the first return fall (train-window
+   *  success or arrival rate dropping below half its peak after reaching >= 10 %; else window return dropping by
+   *  more than half its range from the peak) */
+  function collapseOrder(rows, L) {
+    const first = (c) => { const i = rows.findIndex((r, k) => { const L2 = levelOf(c, c.val(rows, k)); return L2 && L2 !== "good"; }); return i < 0 ? null : rows[i].timesteps; };
+    const tRank = first(DIAG_CHECKS.find((c) => c.id === "rank")), tKl = first(DIAG_CHECKS.find((c) => c.id === "kl"));
+    let tFall = null, what = null;
+    for (const [name, get] of [["success rate", (l) => l.success_rate], ["arrival rate", (l) => (l.window || {}).controlled_arrival_rate]]) {
+      let peak = 0;
+      for (const l of L) { const v = get(l); if (v == null) continue; if (v > peak) peak = v; else if (peak >= 0.10 && v < 0.5 * peak) { tFall = l.timesteps; what = `${name} fell below half its ${fmt.pct(peak)} peak`; break; } }
+      if (tFall != null) break;
+    }
+    if (tFall == null) {
+      const R = L.filter((l) => l.ep_reward_mean != null);
+      if (R.length > 4) {
+        const ys = R.map((l) => l.ep_reward_mean), lo = Math.min(...ys); let peak = -Infinity;
+        for (const l of R) { if (l.ep_reward_mean > peak) peak = l.ep_reward_mean; else if (peak - l.ep_reward_mean > 0.5 * (peak - lo) && peak - lo > 1) { tFall = l.timesteps; what = "window return fell by over half its range"; break; } }
+      }
+    }
+    return { tRank, tKl, tFall, what };
+  }
+  function mechVerdict(o) {
+    if (o.tFall == null) return { cls: "", short: "no fall", text: "Returns have not fallen (no success/arrival or return collapse in the train window)." };
+    const before = (t) => t != null && t <= o.tFall;
+    const parts = `rank ${o.tRank != null ? `fell at ${fmt.steps(o.tRank)}` : "held"}, KL ${o.tKl != null ? `spiked at ${fmt.steps(o.tKl)}` : "never spiked"}, ${o.what} at ${fmt.steps(o.tFall)}`;
+    if (before(o.tRank) && before(o.tKl)) return { cls: "bad", short: "rank+KL first", text: `Representation-collapse signature: ${parts}.` };
+    if (before(o.tRank) || before(o.tKl)) return { cls: "warn", short: before(o.tRank) ? "rank first" : "KL first", text: `Partial signature: ${parts}.` };
+    return { cls: "good", short: "returns first", text: `Not the representation mechanism: ${parts}.` };
+  }
+  const LEVEL_LABEL = { good: "OK", warn: "Warn", bad: "Alarm", none: "No data" };
+  function levelOf(c, v) {
+    if (v == null || !isFinite(v)) return null;
+    if (c.up) return v > c.bad ? "bad" : v > c.warn ? "warn" : "good";
+    return v < c.bad ? "bad" : v < c.warn ? "warn" : "good";
+  }
+  const RANK = { good: 0, warn: 1, bad: 2 };
+  /** worst level over the run, where it first tripped, and the latest value */
+  function assess(c, rows) {
+    let worst = null, worstV = null, worstT = null, first = null, latest = null, latestL = null;
+    rows.forEach((r, i) => {
+      const v = c.val(rows, i), L = levelOf(c, v); if (!L) return;
+      latest = v; latestL = L;
+      if (L !== "good" && first == null) first = r.timesteps;
+      if (worst == null || RANK[L] > RANK[worst] || (RANK[L] === RANK[worst] && L !== "good" && (c.up ? v > worstV : v < worstV))) { worst = L; worstV = v; worstT = r.timesteps; }
+    });
+    return { level: worst || "none", worstV, worstT, first, latest, latestL };
+  }
+  function dgCell(c, a) {
+    if (a.level === "none") return `<span class="dgs"><span class="lb">no data</span></span>`;
+    const at = a.level === "good" ? "" : ` <span class="lb">@ ${fmt.steps(a.worstT)}</span>`;
+    return `<span class="dgs ${a.level}">${LEVEL_LABEL[a.level]} ${c.f(a.worstV)}${at}</span>`;
+  }
+  function renderDiag(state) {
+    const runs = state.runs.filter((r) => r.n_lines);
+    root.querySelector("#tr-dg-table").innerHTML = runs.map((r) => {
+      const d = diagOf(r.run_id), c = App.colors.cell(r);
+      return `<tr class="row" data-src="${fmt.esc(r.run_id)}"><td><div class="cellname"><span class="sw${c.dash.length ? " dash" : ""}" style="background:${c.color};--c:${c.color}"></span>${fmt.esc(App.cellLabel(r))}</div></td>
+        <td class="src-tag">${SRC_LABEL[d.kind]}${d.rows.length ? ` · ${d.rows.length} pts` : ""}</td>
+        ${DIAG_CHECKS.map((ck) => `<td>${dgCell(ck, assess(ck, d.rows))}</td>`).join("")}
+        <td>${(() => { if (!d.rows.length) return `<span class="dgs"><span class="lb">no data</span></span>`; const m = mechVerdict(collapseOrder(d.rows, linesOf(r.run_id))); return `<span class="dgs ${m.cls}" title="${fmt.esc(m.text)}">${m.short}</span>`; })()}</td></tr>`;
+    }).join("") || `<tr><td colspan="9" class="src-tag">No runs</td></tr>`;
+    root.querySelectorAll("#tr-dg-table tr.row").forEach((tr) => tr.classList.toggle("focus", tr.dataset.src === focus));
+
+    const run = state.runs.find((r) => r.run_id === focus);
+    const d = diagOf(focus || ""), rows = d.rows, L = linesOf(focus || ""), bands = stageBands(L);
+    const color = run ? App.colors.cell(run).color : colors.css("--accent");
+    const dash = run ? App.colors.cell(run).dash : [];
+    const lede = root.querySelector("#tr-dg-lede");
+    lede.textContent = d.kind === "replay"
+      ? `${run ? App.cellLabel(run) : focus}: this run did not log update statistics, so each point is one real PPO update replayed from a saved checkpoint (~266k steps apart). Click a row to focus a cell.`
+      : d.kind === "logged" ? `${run ? App.cellLabel(run) : focus}: logged by the trainer, every gradient update, aggregated per 50k-step eval (max/min inside the chunk so a spike cannot average away). Click a row to focus a cell.`
+      : "No update diagnostics for this source yet (run tools/backfill_ppo_diag.py for a run that did not log them).";
+    const thr = (c) => [{ y: c.warn, label: `warn ${c.f(c.warn).replace("Δ", "")}`, color: colors.alpha(colors.css("--warning"), 0.9) },
+      { y: c.bad, label: `alarm ${c.f(c.bad).replace("Δ", "")}`, color: colors.alpha(colors.css("--critical"), 0.9) }];
+    DIAG_CHECKS.forEach((c) => {
+      const data = rows.map((r, i) => ({ x: r.timesteps, y: (c.plot || c.val)(rows, i) })).filter((p) => p.y != null && isFinite(p.y));
+      const opt = { bands, xLabel: "timesteps", xMin: 0, emptyText: "No diagnostics for this source", ...(c.opt || {}) };
+      if (c.id === "ev") Object.assign(opt, { sMin: -0.2, yMax: 1, thresholds: thr(c) });
+      else if (c.id === "clip") Object.assign(opt, { yMin: 0, sMax: 0.6, rate: true, thresholds: thr(c) });
+      else if (c.id === "kl") Object.assign(opt, { yMin: 0, sMax: 0.06, yFmt: (v) => fmt.num(v, 3), thresholds: thr(c) });
+      const pr = d.kind === "replay" ? 3 : 0;
+      const ds = c.series
+        ? c.series.map(([label, get, cvar, bd]) => ({ ...single(label, rows.map((r) => ({ x: r.timesteps, y: get(r) })).filter((p) => p.y != null && isFinite(p.y)), cvar ? colors.css(cvar) : color), borderDash: bd, pointRadius: pr }))
+        : [{ ...single(c.chartTitle, data, color), borderDash: dash, pointRadius: pr }];
+      if (c.series && !c.opt.thresholds && c.id === "dead") opt.thresholds = thr(c);
+      lineChart(root.querySelector(`#tr-dg-${c.id}`), ds, opt);
+      const a = assess(c, rows);
+      const vEl = root.querySelector(`#tr-dg-${c.id}-v`);
+      if (vEl) vEl.textContent = a.latest != null ? c.f(a.latest) : "";
+      const vd = root.querySelector(`#tr-dg-v-${c.id}`);
+      vd.className = `verdict dg-verdict ${a.level === "none" ? "" : a.level}`;
+      vd.innerHTML = a.level === "none" ? "<span>No data</span>"
+        : a.level === "good" ? `<span><b>OK</b> <span class="why">— never past ${c.f(c.warn).replace("Δ", "")}</span></span>`
+        : `<span><b>${LEVEL_LABEL[a.level]}</b> <span class="why">— worst ${c.f(a.worstV)} at ${fmt.steps(a.worstT)}; first tripped ${fmt.steps(a.first)} · latest ${c.f(a.latest)} (${LEVEL_LABEL[a.latestL]})</span></span>`;
+    });
+    const succ = [{ ...single("Success", pts(L, (l) => l.success_rate, "timesteps"), color), borderDash: dash },
+      { ...single("Arrival", pts(L, (l) => (l.window || {}).controlled_arrival_rate, "timesteps"), colors.css("--series-3")), borderDash: [4, 3] }];
+    const m = rows.length ? mechVerdict(collapseOrder(rows, L)) : null;
+    const mv = root.querySelector("#tr-dg-mech");
+    mv.className = `verdict dg-verdict ${m ? m.cls : ""}`;
+    mv.innerHTML = m ? `<span><b>${fmt.esc(m.short)}</b></span>` : "<span>No data</span>";
+    root.querySelector("#tr-dg-mech-why").textContent = m ? m.text : "";
+    lineChart(root.querySelector("#tr-dg-succ"), succ, { yMin: 0, yMax: 1, rate: true, bands, xLabel: "timesteps", xMin: 0 });
+  }
+
   function render() {
     const state = lastState; if (!root || !state) return;
     if (spec && builtTwo !== !App.sharedStages(state).length) buildShared();   // config / attempt changed
@@ -511,6 +705,7 @@
     if (spec && App.sharedStages(state).length) { renderSharedStage(state, "control"); renderSharedStage(state, "energy"); }
     renderCellStages(state);
     renderHealth(state);
+    renderDiag(state);
     // keep the focused row highlighted after a click
     root.querySelectorAll("#tr-matrix tr.row").forEach((tr) => tr.classList.toggle("focus", tr.dataset.src === focus));
   }
@@ -519,7 +714,7 @@
     lastState = state;
     const jobs = [];
     if (state.shared) jobs.push(fetchSource("_shared", state.shared.n_lines));
-    state.runs.filter((r) => r.n_lines).forEach((r) => jobs.push(fetchSource(r.run_id, r.n_lines)));
+    state.runs.filter((r) => r.n_lines).forEach((r) => { jobs.push(fetchSource(r.run_id, r.n_lines)); jobs.push(fetchDiag(r.run_id)); });
     render();                       // instant paint from cache, then refresh with any new lines
     await Promise.all(jobs);
     if (lastState === state) render();
