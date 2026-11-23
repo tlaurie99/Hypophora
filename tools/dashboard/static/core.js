@@ -249,7 +249,7 @@
   // ------------------------------------------------------------------ attempt picker (live vs archived attempts)
   let attemptDrawn = false;
   function renderAttempt(s) {
-    if (attemptDrawn || !(s.attempts || []).length) return;
+    if (attemptDrawn || (s.attempts || []).length < 2) return;   // live only (server without --archives): no picker
     attemptDrawn = true;
     const live = document.getElementById("live");
     const sel = el(`<select class="attempt mono" aria-label="Attempt" title="Show the live runs or an archived attempt">${s.attempts.map((a) =>

@@ -50,7 +50,7 @@ def runs_root() -> Path:
 
 def attempts() -> list[dict]:
     out = [{"id": "", "label": "Live (runs/)", "live": True}]
-    if ARCHIVE.exists():
+    if SHOW_ARCHIVES and ARCHIVE.exists():
         for d in sorted((x for x in ARCHIVE.iterdir() if x.is_dir()), key=lambda x: x.name, reverse=True):
             diag = d / "DIAGNOSIS.md"
             out.append({"id": d.name, "label": d.name, "live": False,
@@ -114,7 +114,12 @@ def _yaml(path: Path, default=None):
         return default
 
 
-_cache: dict = {}
+_cache: "collections.OrderedDict" = __import__("collections").OrderedDict()
+CACHE_MAX = 48            # entries (parsed metrics / trajectories); least recently used are dropped (memory)
+SHOW_ARCHIVES = False     # --archives: list and serve runs/_archive/<attempt> too (off by default: live runs only)
+
+
+_cache_lock = threading.Lock()
 
 
 def _cached(key, path: Path, loader):
@@ -124,11 +129,17 @@ def _cached(key, path: Path, loader):
         sig = (st.st_mtime_ns, st.st_size)
     except OSError:
         return loader(path)
-    hit = _cache.get(key)
-    if hit and hit[0] == sig:
-        return hit[1]
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit and hit[0] == sig:
+            _cache.move_to_end(key)
+            return hit[1]
     val = loader(path)
-    _cache[key] = (sig, val)
+    with _cache_lock:
+        _cache[key] = (sig, val)
+        _cache.move_to_end(key)
+        while len(_cache) > CACHE_MAX:
+            _cache.popitem(last=False)
     return val
 
 
@@ -535,7 +546,7 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         att = q.get("attempt", "")
-        _req.root = (ARCHIVE / att) if re.fullmatch(r"[A-Za-z0-9_.-]+", att) and (ARCHIVE / att).is_dir() else RUNS_LIVE
+        _req.root = (ARCHIVE / att) if SHOW_ARCHIVES and re.fullmatch(r"[A-Za-z0-9_.-]+", att) and (ARCHIVE / att).is_dir() else RUNS_LIVE
         try:
             if u.path == "/api/state":
                 return self._json(state())
@@ -596,12 +607,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global EPISODE
+    global EPISODE, SHOW_ARCHIVES
     ap = argparse.ArgumentParser()
     ap.add_argument("--episode", default="us1549")
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--archives", action="store_true", help="also show archived attempts (runs/_archive); default: live runs only")
     a = ap.parse_args()
     EPISODE = a.episode
+    SHOW_ARCHIVES = a.archives
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     print(f"dashboard: http://127.0.0.1:{a.port}  (episode {EPISODE})", flush=True)
     srv.serve_forever()
