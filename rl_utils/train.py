@@ -8,6 +8,8 @@ What it does
      in the shared env (train config `shared`), saved under runs/_shared/<episode>-s<seed>-<hash>/. The first run to need
      them takes a lock file and trains them; other runs wait for model_final.zip and reuse it.
   2. The per-cell stages (navigation, touchdown) fine-tune that checkpoint in this run's variant x fairness cell.
+     With `shared.stages: []` (two-phase curriculum, train config `cell_stages`) there is no shared checkpoint:
+     each cell trains its stages from a freshly initialised policy.
   Each stage advances on the reward spec's `advance_when` rules over the last N training episodes (plus the eval-seed
   confirmation for the shared stages), on a plateau (stages 3-4), or when its step limit is reached. Every stage change
   and its reason is recorded in stage_history.json.
@@ -582,15 +584,19 @@ class Trainer:
                 lock.unlink(missing_ok=True)
         return final, d
 
-    def _train_shared(self, d: Path, sh: dict) -> None:
+    def _new_model(self, venv):
+        """A freshly initialised PPO policy (action std = exp(log_std_init))."""
         from stable_baselines3 import PPO
         p = self.cfg["ppo"]
+        return PPO("MlpPolicy", venv, gamma=p["gamma"], gae_lambda=p["gae_lambda"], learning_rate=p["learning_rate"],
+                   n_steps=p["n_steps"], batch_size=p["batch_size"], n_epochs=p["n_epochs"], clip_range=p["clip_range"],
+                   ent_coef=p["ent_coef"], max_grad_norm=p["max_grad_norm"], seed=self.args.seed, device="cpu",
+                   policy_kwargs=dict(net_arch=list(p["net_arch"]), log_std_init=p["log_std_init"]), verbose=0)
+
+    def _train_shared(self, d: Path, sh: dict) -> None:
         stages = list(sh["stages"])
         venv = self.vec_env(sh["variant"], sh["fairness"], stages[0])
-        model = PPO("MlpPolicy", venv, gamma=p["gamma"], gae_lambda=p["gae_lambda"], learning_rate=p["learning_rate"],
-                    n_steps=p["n_steps"], batch_size=p["batch_size"], n_epochs=p["n_epochs"], clip_range=p["clip_range"],
-                    ent_coef=p["ent_coef"], max_grad_norm=p["max_grad_norm"], seed=self.args.seed, device="cpu",
-                    policy_kwargs=dict(net_arch=list(p["net_arch"]), log_std_init=p["log_std_init"]), verbose=0)
+        model = self._new_model(venv)
         recs = []
         for st in stages:
             rec = self.train_stage(model, venv, st, sh["variant"], sh["fairness"], [d, self.run_dir],
@@ -621,15 +627,25 @@ class Trainer:
                              "(human decision after the timing run); use --stage-max-steps for a timing run")
         budget = float(budget) if budget is not None else math.inf
         (self.run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
-        model_path, shared_dir = self.shared_model_path()
-        if not self.history:   # reused: record where the shared stages came from
-            sh_hist = shared_dir / "stage_history.json"
-            self.history += [{**h, "shared": True, "reused_from": str(shared_dir.relative_to(ROOT))}
-                             for h in (json.loads(sh_hist.read_text(encoding="utf-8")) if sh_hist.exists() else [])]
-
-        cell_stages = [s for s in self.reward_mod.STAGES if s not in self.cfg["shared"]["stages"]]
+        cell_stages = list(self.cfg.get("cell_stages") or [s for s in self.reward_mod.STAGES
+                                                            if s not in self.cfg["shared"]["stages"]])
+        bad = [s for s in cell_stages if s not in self.reward_mod.STAGES or s in self.cfg["shared"]["stages"]]
+        if bad or not cell_stages:
+            raise ValueError(f"cell_stages {cell_stages}: unknown or shared stages {bad}")
+        shared_dir = None
+        if self.cfg["shared"]["stages"]:
+            model_path, shared_dir = self.shared_model_path()
+            if not self.history:   # reused: record where the shared stages came from
+                sh_hist = shared_dir / "stage_history.json"
+                self.history += [{**h, "shared": True, "reused_from": str(shared_dir.relative_to(ROOT))}
+                                 for h in (json.loads(sh_hist.read_text(encoding="utf-8")) if sh_hist.exists() else [])]
         venv = self.vec_env(a.variant, a.fairness, cell_stages[0])
-        model = PPO.load(model_path, env=venv, device="cpu")
+        if shared_dir is None:
+            # two-phase curriculum (2026-11-23): no shared control/energy stages; each cell starts from a fresh policy
+            # at full action noise, so exploration is not already collapsed (std ~0.2) when navigation begins.
+            model = self._new_model(venv)
+        else:
+            model = PPO.load(model_path, env=venv, device="cpu")
         used = 0
         for i, st in enumerate(cell_stages):
             last = i == len(cell_stages) - 1
@@ -656,7 +672,8 @@ class Trainer:
             "cell_steps": used, "cell_budget_steps": None if math.isinf(budget) else budget,
             "stage_history": [{k: h.get(k) for k in ("stage", "variant", "fairness", "steps", "reason", "criteria_met",
                                                      "wall_s", "fps", "shared", "reused_from")} for h in self.history],
-            "shared_dir": str(shared_dir.relative_to(ROOT)),
+            "shared_dir": str(shared_dir.relative_to(ROOT)) if shared_dir else None,
+            "cell_stages": cell_stages,
             "code_hash": _code_hash(self.ep),
             "wall_s": time.time() - self.t_start,
         }

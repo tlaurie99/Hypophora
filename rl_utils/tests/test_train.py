@@ -57,10 +57,12 @@ def test_end_to_end_tiny_run(monkeypatch):   # ~1 min
     assert json.loads((d / "status.json").read_text())["status"] == "done"
     s = json.loads((d / "eval_summary.json").read_text())
     assert s["episodes"] == 5 and sum(s["outcomes"].values()) == 5
-    assert [h["stage"] for h in s["stage_history"]] == ["control", "energy", "navigation", "touchdown"]
+    # two-phase curriculum (train config: shared.stages [], cell_stages [navigation, touchdown]): no shared checkpoint
+    assert [h["stage"] for h in s["stage_history"]] == ["navigation", "touchdown"]
+    assert s["shared_dir"] is None and not any(h["shared"] for h in s["stage_history"])
     assert len(list((d / "trajectories").glob("ep_*.parquet"))) == 5
     lines = [json.loads(x) for x in (d / "metrics.jsonl").read_text().splitlines()]
-    assert {m["stage"] for m in lines} == {"control", "energy", "navigation", "touchdown"}
+    assert {m["stage"] for m in lines} == {"navigation", "touchdown"}
     # best eval flight per stage (dashboard): parquet with per-tick reward terms + json meta
     for st in ("navigation", "touchdown"):
         meta = json.loads((d / "trajectories" / "best" / f"{st}.json").read_text())

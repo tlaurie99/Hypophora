@@ -19,10 +19,15 @@ ppo:                          # [A] standard continuous-control PPO settings, tu
   net_arch: [256, 256]
   torch_threads: 2            # per training process
 
-shared:                       # stage_sharing in the reward spec: stages 1-2 trained once, then fine-tuned per cell
+# HUMAN DECISION 2026-11-23 (branch two-phase): two-phase curriculum. By the time the shared control + energy stages
+# finished (~1.5M steps) the policy's action std had collapsed to ~0.2, so navigation started with little exploration.
+# Each cell now trains navigation -> touchdown from a fresh policy (std exp(log_std_init) ~0.6). Set
+# shared.stages back to [control, energy] and drop cell_stages to restore the four-stage curriculum.
+cell_stages: [navigation, touchdown]
+shared:                       # stage_sharing in the reward spec: stages trained once, then fine-tuned per cell ([] = none)
   variant: hudson
   fairness: nodelay
-  stages: [control, energy]
+  stages: []
 
 eval:
   every_steps: 50000          # eval + one metrics.jsonl line this often (Watchdog plateau = 20 lines = 1M steps)
