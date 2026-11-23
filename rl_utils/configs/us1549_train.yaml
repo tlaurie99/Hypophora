@@ -6,6 +6,18 @@ control:
   action_repeat: 2            # [A] env runs at 10 Hz; the agent decides at 5 Hz (each action held for 2 env steps)
 
 ppo:                          # [A] standard continuous-control PPO settings, tuned only by the timing run
+  # HUMAN DECISION 2026-11-23 (branch recurrent-ppo): try sb3-contrib RecurrentPPO (LSTM policy + LSTM critic).
+  # Two-phase MLP PPO collapsed its action std to ~0.05 and only hudson-nodelay ever reached the goal. "ppo" restores MLP PPO.
+  algo: recurrent_ppo
+  recurrent:                  # used only when algo = recurrent_ppo
+    lstm_hidden_size: 128
+    n_lstm_layers: 1
+    shared_lstm: false        # separate actor and critic LSTMs
+    enable_critic_lstm: true
+  # HUMAN DECISION 2026-11-23: VecNormalize on OBSERVATIONS only (running mean/std, clipped at +-clip_obs). Rewards are
+  # not normalised: the reward spec's invariants (survival vs penalties, success vs everything else) are on raw returns.
+  normalize_obs: true
+  clip_obs: 10.0
   gamma: 0.998                # 5 Hz decisions: effective horizon ~500 decisions ~ 100 s (trainer_notes: long horizon needed)
   gae_lambda: 0.95
   learning_rate: 3.0e-4

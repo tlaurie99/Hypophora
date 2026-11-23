@@ -11,4 +11,5 @@ pytest
 # rl (install when building envs/training)
 # gymnasium
 # stable-baselines3
+# sb3-contrib==2.9.2       # RecurrentPPO (ppo.algo: recurrent_ppo); must match stable-baselines3
 # jsbsim

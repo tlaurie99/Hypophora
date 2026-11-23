@@ -1,4 +1,4 @@
-"""SB3 PPO curriculum trainer, launched by the orchestrator as a subprocess (one process per run / cell).
+"""SB3 PPO / RecurrentPPO (sb3-contrib, LSTM) curriculum trainer, launched by the orchestrator as a subprocess (one process per run / cell).
 
     python -m rl_utils.train --episode us1549 --variant lga --fairness delay35 --seed 0 --run-id <id> [--n-envs 4]
     python -m rl_utils.train ... --stage-max-steps 50000      # timing / smoke run: every stage capped, nothing shared
@@ -10,6 +10,13 @@ What it does
   2. The per-cell stages (navigation, touchdown) fine-tune that checkpoint in this run's variant x fairness cell.
      With `shared.stages: []` (two-phase curriculum, train config `cell_stages`) there is no shared checkpoint:
      each cell trains its stages from a freshly initialised policy.
+  Algorithm: train config `ppo.algo` = "ppo" (MlpPolicy) or "recurrent_ppo" (sb3-contrib MlpLstmPolicy, settings under
+  `ppo.recurrent`). The recurrent policy's LSTM state is carried through evaluation episodes and reset at each start.
+  Observation normalisation: `ppo.normalize_obs: true` wraps the training envs in VecNormalize(norm_obs=True,
+  norm_reward=False) -- rewards are NOT normalised (the reward spec's invariants are on raw returns). Running stats are
+  frozen-applied to eval episodes and saved next to every checkpoint as <name>.vecnormalize.pkl.
+  PPO update diagnostics (approx_kl, clip_fraction, explained_variance, entropy_loss, value_loss, std) from every
+  gradient update are aggregated per eval chunk into metrics.jsonl `ppo_diag` (dashboard Training tab checklist).
   Each stage advances on the reward spec's `advance_when` rules over the last N training episodes (plus the eval-seed
   confirmation for the shared stages), on a plateau (stages 3-4), or when its step limit is reached. Every stage change
   and its reason is recorded in stage_history.json.
@@ -22,7 +29,7 @@ Contract (orchestrator/nodes/training.py, orchestrator/watchdog.py, orchestrator
                       Watchdog's 0.05 floor means "action noise has collapsed to ~0.02". Raw nats: `entropy_nats`.
   trajectories/       ep_<seed>.parquet: final-policy eval episodes (info["state"] per 10 Hz step, replay steps
                       included with phase="replay"); trajectories/<stage>/ep_<seed>.parquet at the end of each stage
-  checkpoints/        model_<timesteps>.zip, stage_<stage>.zip
+  checkpoints/        model_<timesteps>.zip, stage_<stage>.zip (+ .vecnormalize.pkl obs stats when normalize_obs)
   stage_history.json  per stage: steps, end reason, final window metrics, eval results
   eval_summary.json   {"episodes", "outcomes", "best_score", "mean_score", "per_seed", "train_window", "stage_history", ...}
 """
@@ -319,6 +326,77 @@ class StageCallback:
         return _CB()
 
 
+DIAG_KEYS = ("approx_kl", "clip_fraction", "explained_variance", "entropy_loss", "value_loss", "policy_gradient_loss",
+             "loss", "std", "clip_range", "learning_rate")
+
+
+def attach_diag_logger(model) -> list:
+    """Route SB3's logger into a list of per-update dicts {key: value} (train/* keys only). Idempotent per model."""
+    if getattr(model, "_diag_rows", None) is not None:
+        return model._diag_rows
+    from stable_baselines3.common.logger import KVWriter, Logger
+    rows: list[dict] = []
+
+    class _Capture(KVWriter):
+        def write(self, key_values, key_excluded, step=0):
+            row = {k.split("/", 1)[1]: float(v) for k, v in key_values.items()
+                   if k.startswith("train/") and k.split("/", 1)[1] in DIAG_KEYS
+                   and isinstance(v, (int, float, np.floating)) and math.isfinite(float(v))}
+            if row:
+                row["timesteps"] = int(step)
+                rows.append(row)
+
+        def close(self):
+            pass
+
+    model.set_logger(Logger(folder=None, output_formats=[_Capture()]))
+    model._diag_rows = rows
+    return rows
+
+
+def summarise_diag(rows: list[dict]) -> dict:
+    """One eval chunk's gradient updates: mean of every key, plus the max approx_kl / clip_fraction and the min
+    explained_variance (a spike or dip inside the chunk must not average away)."""
+    if not rows:
+        return {}
+    out = {"n_updates": len(rows)}
+    for k in DIAG_KEYS:
+        v = [r[k] for r in rows if k in r]
+        if v:
+            out[k] = float(np.mean(v))
+    for k, fn in (("approx_kl", max), ("clip_fraction", max), ("explained_variance", min)):
+        v = [r[k] for r in rows if k in r]
+        if v:
+            out[f"{k}_{fn.__name__}"] = float(fn(v))
+    return out
+
+
+def save_model(model, venv, path: Path) -> None:
+    """Checkpoint + (if the training envs normalise observations) the VecNormalize stats beside it."""
+    from stable_baselines3.common.vec_env import VecNormalize
+    model.save(path)
+    if isinstance(venv, VecNormalize):
+        venv.save(str(Path(path).with_suffix(".vecnormalize.pkl")))
+
+
+ALGOS = ("ppo", "recurrent_ppo")
+
+
+def algo_name(cfg: dict) -> str:
+    name = str((cfg.get("ppo") or {}).get("algo", "ppo"))
+    if name not in ALGOS:
+        raise ValueError(f"ppo.algo {name!r}: must be one of {ALGOS}")
+    return name
+
+
+def algo_class(cfg: dict):
+    if algo_name(cfg) == "recurrent_ppo":
+        from sb3_contrib import RecurrentPPO
+        return RecurrentPPO
+    from stable_baselines3 import PPO
+    return PPO
+
+
 def resolve_cell_stages(cfg: dict, stages: tuple) -> list[str]:
     """Stages each cell trains itself: train config `cell_stages`, else every stage not in `shared.stages`.
     Must be non-empty, known, not shared, and in curriculum order."""
@@ -366,7 +444,18 @@ class Trainer:
         n = int(self.args.n_envs)
         fns = [functools.partial(make_env, self.ep, variant, fairness, stage, self.args.seed * 1000 + i, self.repeat)
                for i in range(n)]
-        return SubprocVecEnv(fns, start_method="spawn") if n > 1 else DummyVecEnv(fns)
+        venv = SubprocVecEnv(fns, start_method="spawn") if n > 1 else DummyVecEnv(fns)
+        if self.cfg["ppo"].get("normalize_obs"):
+            from stable_baselines3.common.vec_env import VecNormalize
+            # observations only: the reward spec's invariants (I3/I8/I11, uncontrolled penalty) are on raw returns
+            venv = VecNormalize(venv, norm_obs=True, norm_reward=False, clip_obs=float(self.cfg["ppo"].get("clip_obs", 10.0)),
+                                gamma=float(self.cfg["ppo"]["gamma"]))
+        return venv
+
+    def _norm_obs(self, obs):
+        """Eval: apply the training envs' running obs stats (frozen; never updated by eval episodes)."""
+        vn = getattr(self, "_obs_norm", None)
+        return vn.normalize_obs(obs) if vn is not None else obs
 
     def eval_env(self, variant: str, fairness: str, stage: str):
         key = (variant, fairness)
@@ -387,9 +476,11 @@ class Trainer:
         seeds = self.eval_seeds if (hf is not None and hf.obs_noise) else self.eval_seeds[:1]
         for s in seeds:
             obs, info = env.reset(seed=s, options={"eval_mode": True})
-            done = False
+            done, state, start = False, None, np.ones((1,), dtype=bool)
             while not done:
-                a, _ = model.predict(obs, deterministic=True)
+                # recurrent policies need their hidden state and the episode-start flag; MLP PPO ignores both
+                a, state = model.predict(self._norm_obs(obs), state=state, episode_start=start, deterministic=True)
+                start = np.zeros((1,), dtype=bool)
                 obs, _, te, tr, info = env.step(a)
                 done = te or tr
             summ = info["episode_summary"]
@@ -445,9 +536,12 @@ class Trainer:
             max_steps = min(max_steps, self.args.stage_max_steps)
         min_steps = min(cfg_s.get("min_steps", 0), max_steps)
 
+        from stable_baselines3.common.vec_env import VecNormalize
+        self._obs_norm = venv if isinstance(venv, VecNormalize) else None
+        diag_rows = attach_diag_logger(model)
         venv.env_method("set_stage", stage)
         model._last_obs = venv.reset()
-        model._last_episode_starts = np.ones((venv.num_envs,), dtype=bool)
+        model._last_episode_starts = np.ones((venv.num_envs,), dtype=bool)   # recurrent: zeroes the LSTM state on the next step
         window = collections.deque(maxlen=int(self.cfg["eval"]["window_episodes"]))
         cb = StageCallback(window)
         start, t0 = model.num_timesteps, time.time()
@@ -459,7 +553,11 @@ class Trainer:
         while reason is None:
             chunk = int(min(every, max(max_steps - (model.num_timesteps - start), 1)))
             t_chunk = time.time()
+            n_diag = len(diag_rows)
             model.learn(total_timesteps=chunk, reset_num_timesteps=False, callback=cb, progress_bar=False)
+            model.logger.dump(model.num_timesteps)      # flush the last update's train/* values into diag_rows
+            diag = summarise_diag(diag_rows[n_diag:])
+            del diag_rows[:-1]                             # keep memory flat over a 25M-step run
             fps = (model.num_timesteps - start) / max(time.time() - t0, 1e-6)
             chunk_fps = chunk / max(time.time() - t_chunk, 1e-6)
             steps = model.num_timesteps - start
@@ -482,7 +580,7 @@ class Trainer:
                 "stage_steps": int(steps), "ep_reward_mean": win["ep_reward_mean"] if eps else None,
                 "success_rate": win.get("success_rate") or 0.0, "entropy": ent, "entropy_nats": nats, "action_std": std,
                 "reward_terms": dict(terms), "outcomes": dict(outcomes), "window": win, "criteria": crit,
-                "confirm_eval": {"ok": conf_ok, "per_seed": conf},
+                "confirm_eval": {"ok": conf_ok, "per_seed": conf}, "ppo_diag": diag,
                 "eval": {"outcomes": dict(collections.Counter(e["outcome"] for e in ev)),
                          "mean_score": float(np.mean(ev_scores)), "per_seed": ev},
                 "fps": fps, "chunk_fps": chunk_fps, "episodes_total": cb.n_episodes, "wall_s": time.time() - self.t_start,
@@ -500,10 +598,10 @@ class Trainer:
                 self.best_eval = {"timesteps": int(model.num_timesteps), "mean_score": line["eval"]["mean_score"],
                                   "outcomes": line["eval"]["outcomes"]}
                 for d in out_dirs:
-                    model.save(d / "checkpoints" / "best_model.zip")
+                    save_model(model, venv, d / "checkpoints" / "best_model.zip")
             if model.num_timesteps >= next_ckpt:
                 for d in out_dirs:
-                    model.save(d / "checkpoints" / f"model_{model.num_timesteps}.zip")
+                    save_model(model, venv, d / "checkpoints" / f"model_{model.num_timesteps}.zip")
                 next_ckpt += int(self.cfg["checkpoint_every_steps"])
 
             enough = len(eps) >= window.maxlen
@@ -532,7 +630,7 @@ class Trainer:
                "criteria_met": bool(ok and conf_ok), "criteria": crit, "confirm_eval_ok": bool(conf_ok), "window": window_metrics(list(window)),
                "eval_end": None}
         for d in out_dirs:
-            model.save(d / "checkpoints" / f"stage_{stage}.zip")
+            save_model(model, venv, d / "checkpoints" / f"stage_{stage}.zip")
         rec["eval_end"] = self.evaluate(model, variant, fairness, stage, record_dir=out_dirs[0] / "trajectories" / stage)
         for d in out_dirs[1:]:   # same deterministic episodes: copy the parquet files
             dst = d / "trajectories" / stage
@@ -596,14 +694,25 @@ class Trainer:
                 lock.unlink(missing_ok=True)
         return final, d
 
+    def algo_class(self):
+        return algo_class(self.cfg)
+
     def _new_model(self, venv):
-        """A freshly initialised PPO policy (action std = exp(log_std_init))."""
-        from stable_baselines3 import PPO
+        """A freshly initialised PPO / RecurrentPPO policy (action std = exp(log_std_init))."""
         p = self.cfg["ppo"]
-        return PPO("MlpPolicy", venv, gamma=p["gamma"], gae_lambda=p["gae_lambda"], learning_rate=p["learning_rate"],
+        cls = self.algo_class()
+        pk = dict(net_arch=list(p["net_arch"]), log_std_init=p["log_std_init"])
+        policy = "MlpPolicy"
+        if algo_name(self.cfg) == "recurrent_ppo":
+            r = p.get("recurrent") or {}
+            policy = "MlpLstmPolicy"
+            pk.update(lstm_hidden_size=int(r.get("lstm_hidden_size", 128)), n_lstm_layers=int(r.get("n_lstm_layers", 1)),
+                      shared_lstm=bool(r.get("shared_lstm", False)),
+                      enable_critic_lstm=bool(r.get("enable_critic_lstm", True)))
+        return cls(policy, venv, gamma=p["gamma"], gae_lambda=p["gae_lambda"], learning_rate=p["learning_rate"],
                    n_steps=p["n_steps"], batch_size=p["batch_size"], n_epochs=p["n_epochs"], clip_range=p["clip_range"],
                    ent_coef=p["ent_coef"], max_grad_norm=p["max_grad_norm"], seed=self.args.seed, device="cpu",
-                   policy_kwargs=dict(net_arch=list(p["net_arch"]), log_std_init=p["log_std_init"]), verbose=0)
+                   policy_kwargs=pk, verbose=0)
 
     def _train_shared(self, d: Path, sh: dict) -> None:
         stages = list(sh["stages"])
@@ -623,15 +732,16 @@ class Trainer:
                     "checkpoint is NOT published (a degenerate policy would be fine-tuned in all 6 cells). "
                     "See stage_history.json and the criteria in metrics.jsonl.")
             self.history.append({**rec, "shared": True})
-        venv.close()
         (d / "stage_history.json").write_text(json.dumps(recs, indent=2), encoding="utf-8")
         tmp = d / "model_final.tmp.zip"
-        model.save(tmp)
+        save_model(model, venv, tmp)
+        venv.close()
+        if tmp.with_suffix(".vecnormalize.pkl").exists():
+            os.replace(tmp.with_suffix(".vecnormalize.pkl"), d / "model_final.vecnormalize.pkl")
         os.replace(tmp, d / "model_final.zip")
 
     # -- full run -------------------------------------------------------------------------------------------------
     def run(self) -> None:
-        from stable_baselines3 import PPO
         a = self.args
         budget = self.cfg.get("cell_budget_steps")
         if budget is None and not a.stage_max_steps:
@@ -653,7 +763,14 @@ class Trainer:
             # at full action noise, so exploration is not already collapsed (std ~0.2) when navigation begins.
             model = self._new_model(venv)
         else:
-            model = PPO.load(model_path, env=venv, device="cpu")
+            from stable_baselines3.common.vec_env import VecNormalize
+            stats = model_path.with_suffix(".vecnormalize.pkl")
+            if isinstance(venv, VecNormalize):
+                if not stats.exists():
+                    raise RuntimeError(f"normalize_obs is on but the shared checkpoint has no {stats.name}")
+                venv = VecNormalize.load(str(stats), venv.venv)
+                venv.training, venv.norm_reward = True, False
+            model = self.algo_class().load(model_path, env=venv, device="cpu")
         used = 0
         for i, st in enumerate(cell_stages):
             last = i == len(cell_stages) - 1
@@ -662,8 +779,8 @@ class Trainer:
             used += rec["steps"]
             self.history.append({**rec, "shared": False})
             (self.run_dir / "stage_history.json").write_text(json.dumps(self.history, indent=2), encoding="utf-8")
+        save_model(model, venv, self.run_dir / "checkpoints" / "model_final.zip")
         venv.close()
-        model.save(self.run_dir / "checkpoints" / "model_final.zip")
 
         final_eval = self.evaluate(model, a.variant, a.fairness, cell_stages[-1], record_dir=self.run_dir / "trajectories")
         last = self.history[-1]
@@ -682,6 +799,7 @@ class Trainer:
                                                      "wall_s", "fps", "shared", "reused_from")} for h in self.history],
             "shared_dir": str(shared_dir.relative_to(ROOT)) if shared_dir else None,
             "cell_stages": cell_stages,
+            "algo": algo_name(self.cfg),
             "code_hash": _code_hash(self.ep),
             "wall_s": time.time() - self.t_start,
         }
