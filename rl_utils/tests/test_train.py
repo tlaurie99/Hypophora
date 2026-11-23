@@ -110,3 +110,18 @@ def test_end_to_end_tiny_run_four_stage(monkeypatch):   # ~1 min: the four-stage
     assert [h["shared"] for h in s["stage_history"]] == [True, True, False, False]
     assert s["shared_dir"] is not None and s["cell_stages"] == ["navigation", "touchdown"]
     shutil.rmtree(d, ignore_errors=True)
+
+
+def test_watchdog_navigation_stall_alerts_are_info_once():
+    wd = Watchdog()
+    base = {"stage": "navigation", "ep_reward_mean": 1.0, "reward_terms": {"survival": 1.0, "progress_goal": -0.1}}
+    m = dict(base, timesteps=4_000_000, stage_steps=3_500_000,
+             window={"controlled_contact_rate": 0.86, "controlled_arrival_rate": 0.0, "flight_time_s": 100.0})
+    ev = wd.check(m)
+    kinds = {e["kind"]: e["type"] for e in ev}
+    assert kinds.get("nav_not_navigating") == "info" and kinds.get("nav_early_landing") == "info"
+    assert not any(e["type"] == "anomaly" for e in ev)
+    assert not [e for e in wd.check(dict(m, timesteps=4_100_000)) if e["kind"].startswith("nav_")]   # once per run
+    early = Watchdog().check(dict(base, timesteps=600_000, stage_steps=500_000,
+                                  window={"controlled_contact_rate": 0.9, "controlled_arrival_rate": 0.0, "flight_time_s": 90.0}))
+    assert not [e for e in early if e["kind"].startswith("nav_")]                                   # too early to judge

@@ -19,6 +19,11 @@ PLATEAU_MIN_DELTA = 0.01     # relative improvement that counts
 ENTROPY_FLOOR = 0.05
 TERM_DOMINANCE = 0.8         # one reward term > 80% of |total| suggests reward hacking
 SUCCESS_MILESTONES = [0.01, 0.10, 0.25, 0.50, 0.90]
+# v2.4 review A (R2-2): navigation stall alerts. INFO, not anomalies: an anomaly routes to the paid diagnosis.
+NAV_STALL_STEPS = 3_000_000      # navigation steps before "stable but not navigating" is worth flagging
+NAV_STALL_CONTROLLED = 0.8       # ... with controlled contacts at least this often
+NAV_EARLY_STEPS = 1_000_000      # navigation steps before a short mean flight counts as real early landing
+NAV_EARLY_FLIGHT_S = 110.0       # band-speed glide from the lga/teb start lasts ~140 s (scripted 205 kt hold)
 
 
 class Watchdog:
@@ -73,6 +78,24 @@ class Watchdog:
             name, val = max(pos.items(), key=lambda kv: kv[1]) if pos else ("", 0.0)
             if val / total > TERM_DOMINANCE:
                 anomaly("term_dominance", f"'{name}' is {abs(val) / total:.0%} of reward magnitude")
+
+        if m.get("stage") == "navigation":
+            w, ss = m.get("window") or {}, m.get("stage_steps") or 0
+            cc, arr, ft = w.get("controlled_contact_rate"), w.get("controlled_arrival_rate"), w.get("flight_time_s")
+            prog = terms.get("progress_goal")
+
+            def info(kind, msg):
+                if kind not in self.flagged:
+                    self.flagged.add(kind)
+                    ev.append({"type": "info", "kind": kind, "timesteps": t, "msg": msg})
+
+            if (ss >= NAV_STALL_STEPS and cc is not None and cc >= NAV_STALL_CONTROLLED and not arr
+                    and prog is not None and prog <= 0):
+                info("nav_not_navigating", f"{ss / 1e6:.1f}M navigation steps: controlled contacts {cc:.0%} but arrival 0 "
+                     f"and progress_goal {prog:+.3f} <= 0 (stable, not turning for the goal; consider close_lin_frac)")
+            if ss >= NAV_EARLY_STEPS and cc is not None and cc >= 0.5 and ft is not None and ft < NAV_EARLY_FLIGHT_S:
+                info("nav_early_landing", f"{ss / 1e6:.1f}M navigation steps: mean flight {ft:.0f} s < "
+                     f"{NAV_EARLY_FLIGHT_S:.0f} s with controlled contacts {cc:.0%} (landing early, not explained by the reward)")
 
         sr = m.get("success_rate", 0) or 0
         for th in SUCCESS_MILESTONES:
