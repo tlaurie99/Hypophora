@@ -63,6 +63,20 @@
    * shared dir keeps showing it even when the current config shares nothing. */
   const sharedStages = (s) => (s && s.shared) ? ["control", "energy"]
     : ((((s && s.train_config) || {}).shared || {}).stages ?? ["control", "energy"]);
+  /** Stages the current curriculum trains, in order (two-phase: navigation, touchdown). */
+  const activeStages = (s) => {
+    const cell = ((s && s.train_config) || {}).cell_stages;
+    return [...sharedStages(s), ...(cell && !(s && s.shared) ? cell : ["navigation", "touchdown"])];
+  };
+  /** Renumber stageMeta for the active curriculum, so two-phase shows navigation = 1, touchdown = 2. */
+  function applyCurriculum(s) {
+    const act = activeStages(s), shared = sharedStages(s);
+    Object.keys(stageMeta).forEach((k) => {
+      const i = act.indexOf(k);
+      stageMeta[k].n = i >= 0 ? i + 1 : null;
+      stageMeta[k].shared = shared.includes(k);
+    });
+  }
   const VARIANT_NAME = { hudson: "Hudson", lga: "LaGuardia", teb: "Teterboro" };
   const cellLabel = (r) => `${VARIANT_NAME[r.variant] || r.variant} · ${r.fairness === "nodelay" ? "no delay" : "35 s delay"}`;
 
@@ -289,6 +303,7 @@
     const live = document.getElementById("live"), txt = document.getElementById("live-text");
     try {
       const s = await api("/api/state");
+      applyCurriculum(s);
       App.state = s;
       document.getElementById("ep-title").textContent = s.title || s.episode;
       document.getElementById("ep-id").textContent = `episode ${s.episode}`;
@@ -320,5 +335,5 @@
     setInterval(poll, POLL_MS);
   }
 
-  window.App = { sharedStages, register, start, api, colors, fmt, chart, legend, el, openDoc, stageMeta, cellLabel, VARIANT_NAME, state: null, attempt: ATTEMPT };
+  window.App = { sharedStages, activeStages, register, start, api, colors, fmt, chart, legend, el, openDoc, stageMeta, cellLabel, VARIANT_NAME, state: null, attempt: ATTEMPT };
 })();

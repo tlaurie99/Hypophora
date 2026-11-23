@@ -207,7 +207,8 @@
   }
 
   function stages(rs) {
-    return (rs.stages || []).map((s) => {
+    const act = App.activeStages(App.state);
+    return (rs.stages || []).filter((s) => act.includes(s.name)).map((s) => {
       const meta = App.stageMeta[s.name] || {};
       const glow = App.colors.css(STAGE_GLOW[s.name] || "--series-1");
       const w = s.active_weights || {};
@@ -257,7 +258,7 @@
         <div class="card"><div class="card-head"><span class="card-title">What counts as success</span><span class="card-sub">scenario.yaml</span></div>${criteria(scn)}</div>
         <div class="card"><div class="card-head"><span class="card-title">What the NTSB found about the alternatives</span><span class="card-sub">simulator study</span></div>${findings(scn)}</div>
       </div>
-      <div class="section-head"><div><h2>The curriculum</h2><p>Four stages, each a story chapter. Stages 1–2 are trained once and shared; stages 3–4 fine-tune in every cell. Click a stage for its rules.</p></div></div>
+      <div class="section-head"><div><h2>The curriculum</h2><p>${App.sharedStages(App.state).length ? "Four stages, each a story chapter. Stages 1–2 are trained once and shared; stages 3–4 fine-tune in every cell." : "Two stages, each a story chapter, trained in every cell from a fresh policy: navigation, then touchdown."} Click a stage for its rules.</p></div></div>
       <div class="grid" style="gap:8px">${stages(rs)}</div>
       <div class="section-head"><div><h2>Sources</h2><p>Everything the pipeline gathered. Markdown and YAML open here; PDFs open in a new tab.</p></div></div>
       ${docs(docList)}`;

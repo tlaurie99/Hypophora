@@ -4,7 +4,9 @@
  */
 (function () {
   const STAGES = ["control", "energy", "navigation", "touchdown", "final"];
-  const STAGE_LABEL = { control: "1 · Control", energy: "2 · Energy", navigation: "3 · Navigation", touchdown: "4 · Touchdown", final: "Final" };
+  // numbered by the active curriculum (two-phase: 1 · Navigation, 2 · Touchdown); App.stageMeta is renumbered per poll
+  const STAGE_LABEL = new Proxy({}, { get: (_, st) => st === "final" ? "Final" : `${(App.stageMeta[st] || {}).n || "–"} · ${(App.stageMeta[st] || {}).label || st}` });
+  const stagesNow = () => [...App.activeStages(App.state), "final"];
   const SEEDS_DEFAULT = [1000, 1001, 1002, 1003, 1004];
   const QNH_OFFSET_FT = 306;               // env spec: FDR pressure alt + ~306 ft (30.25 inHg) = MSL
   const SULLY_TD = { sink: 750, pitch: 9.5, kcas: 125, bank: 0.4, t: 208 };
@@ -435,14 +437,14 @@
   function renderControls() {
     const box = S.el.querySelector("#fl-controls");
     const runs = (App.state && App.state.runs) || [];
-    const srcs = [{ src: "_shared", label: "Shared · stages 1–2 (Hudson, no delay)" }].concat(runs.map((r) => ({ src: r.run_id, label: App.cellLabel(r) })));
+    const srcs = (App.sharedStages(App.state).length ? [{ src: "_shared", label: "Shared · stages 1–2 (Hudson, no delay)" }] : []).concat(runs.map((r) => ({ src: r.run_id, label: App.cellLabel(r) })));
     const sel = S.sel || {};
     const stages = STAGES.filter((s) => avail(sel.src, s));
     const ent = avail(sel.src, sel.stage);
     const seeds = ent ? ent.seeds : SEEDS_DEFAULT;
     box.innerHTML = `
       <select id="fl-src" aria-label="Source">${srcs.map((s) => `<option value="${s.src}" ${s.src === sel.src ? "selected" : ""} ${S.index.some((e) => e.src === s.src) ? "" : "disabled"}>${fmt.esc(s.label)}${S.index.some((e) => e.src === s.src) ? "" : " (no flights yet)"}</option>`).join("")}</select>
-      <div class="seg" role="group" aria-label="Stage">${STAGES.map((s) => `<button data-stage="${s}" aria-pressed="${s === sel.stage}" ${stages.includes(s) ? "" : "disabled style='opacity:.35;cursor:default'"}>${STAGE_LABEL[s]}</button>`).join("")}</div>
+      <div class="seg" role="group" aria-label="Stage">${stagesNow().map((s) => `<button data-stage="${s}" aria-pressed="${s === sel.stage}" ${stages.includes(s) ? "" : "disabled style='opacity:.35;cursor:default'"}>${STAGE_LABEL[s]}</button>`).join("")}</div>
       <div class="seg" role="group" aria-label="Seed">${seeds.map((s) => `<button data-seed="${s}" aria-pressed="${!S.compare && s === sel.seed}">${s}</button>`).join("")}
         <button data-compare="1" aria-pressed="${S.compare}" title="Overlay all eval seeds">all seeds</button></div>`;
     box.querySelector("#fl-src").onchange = (e) => {
@@ -462,7 +464,7 @@
     const info = runInfo(sel ? sel.src : "_shared");
     S.info = info;
     if (!ent) {
-      empty.innerHTML = `<div class="card" style="margin-bottom:12px"><div class="empty" style="min-height:90px">No eval flights recorded yet. They appear at the end of each curriculum stage. Stage 1 ends when its criteria pass or after 1M steps; stage 2 after at most 3M. Until then, Sully's real flight is shown on its own.</div></div>`;
+      empty.innerHTML = `<div class="card" style="margin-bottom:12px"><div class="empty" style="min-height:90px">No eval flights recorded yet. Each stage's best flight so far appears after its first eval (~50k steps), and its final flights when the stage ends. Until then, Sully's real flight is shown on its own.</div></div>`;
       S.cur = { tracks: [], info };
     } else {
       empty.innerHTML = "";
@@ -599,7 +601,7 @@
   async function renderStrip(redrawOnly) {
     const box = S.el.querySelector("#fl-strip"); if (!box || !S.sel) return;
     const src = S.sel.src, seed = S.sel.seed;
-    const frames = STAGES.map((st) => {
+    const frames = stagesNow().map((st) => {
       let e = avail(src, st), s = src;
       if (!e && (st === "control" || st === "energy")) { e = avail("_shared", st); s = "_shared"; }
       return { st, src: s, e };

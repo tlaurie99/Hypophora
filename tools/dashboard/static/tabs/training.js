@@ -207,15 +207,15 @@
       <div class="section-head"><div><h3 id="tr-cell-head">Per-cell fine-tuning · stages 3–4</h3>
         <p class="lede">All cells overlaid on stage-relative steps. Hue = target (Hudson, LaGuardia, Teterboro); dashed = 35 s human-like delay.</p></div>
         <div id="tr-cell-legend"></div></div>
-      <div class="card stage-card" style="margin-bottom:12px"><div class="card-head"><div><div class="stage-n">Stage 3 · per cell<span class="cap" data-cap="navigation"></span></div><div class="card-title">Navigation — turn for the runway / river</div></div></div>
+      <div class="card stage-card" style="margin-bottom:12px"><div class="card-head"><div><div class="stage-n"><span id="tr-n-navigation">Stage 3 · per cell</span><span class="cap" data-cap="navigation"></span></div><div class="card-title">Navigation — turn for the runway / river</div></div></div>
         <div class="alert" id="tr-a-navigation" hidden></div>
         <div class="verdict" id="tr-v-navigation"><span>Not started</span></div>
         <div class="grid g4">${chartCard("tr-nav-arr", "Arrival rate (target-area contact)")}${chartCard("tr-nav-loc", "No loss of control")}${chartCard("tr-nav-rew", "Episode reward (window mean)")}${chartCard("tr-nav-len", "Eval flight length (s)")}</div></div>
-      <div class="card stage-card" style="margin-bottom:12px"><div class="card-head"><div><div class="stage-n">Stage 4 · per cell · final<span class="cap" data-cap="touchdown"></span></div><div class="card-title">Touchdown — flare: land it or ditch it</div></div></div>
+      <div class="card stage-card" style="margin-bottom:12px"><div class="card-head"><div><div class="stage-n"><span id="tr-n-touchdown">Stage 4 · per cell · final</span><span class="cap" data-cap="touchdown"></span></div><div class="card-title">Touchdown — flare: land it or ditch it</div></div></div>
         <div class="alert" id="tr-a-touchdown" hidden></div>
         <div class="verdict" id="tr-v-touchdown"><span>Not started</span></div>
         <div class="grid g4 five">${chartCard("tr-td-suc", "Success rate (train window)")}${chartCard("tr-td-score", "Mean score (train window)")}${chartCard("tr-td-eval", "Eval score (exact NTSB start)")}${chartCard("tr-td-sink", "Touchdown sink rate (fpm)")}${chartCard("tr-td-len", "Eval flight length (s)")}</div></div>
-      <div class="card"><div class="card-head"><div><div class="card-title">Outcome mix · latest training window</div><div class="card-sub">Last 100 training episodes of each cell's current stage (3 or 4)</div></div><div id="tr-out-legend"></div></div>
+      <div class="card"><div class="card-head"><div><div class="card-title">Outcome mix · latest training window</div><div class="card-sub">Last 100 training episodes of each cell's current stage (navigation or touchdown)</div></div><div id="tr-out-legend"></div></div>
         <div class="chart-box" id="tr-out-box" style="height:200px"><canvas id="tr-out"></canvas></div></div>
 
       <div class="section-head"><div><h3>Policy health</h3><p class="lede">Normalised entropy (Watchdog floor 0.05 ≈ action σ 0.02), action noise, and throughput for the focused source. Shaded bands mark curriculum stages.</p></div>
@@ -242,6 +242,9 @@
     root.querySelector("#tr-shared-head").style.display = host.style.display = two ? "none" : "";   // .section-head sets display, so [hidden] alone is overridden
     const ph = root.querySelector("#tr-cell-head");
     if (ph) ph.textContent = two ? "Per-cell training · navigation → touchdown" : "Per-cell fine-tuning · stages 3–4";
+    const nN = root.querySelector("#tr-n-navigation"), nT = root.querySelector("#tr-n-touchdown");
+    if (nN) nN.textContent = `Stage ${App.stageMeta.navigation.n || "?"} · per cell`;
+    if (nT) nT.textContent = `Stage ${App.stageMeta.touchdown.n || "?"} · per cell · final`;
     const lede = root.querySelector(".section-head .lede");
     if (two && lede) lede.textContent = "Curriculum progress for all six cells. Two-phase curriculum: each cell trains navigation then touchdown from a fresh policy (nothing shared). Click a cell to focus it below.";
     if (two) { host.innerHTML = ""; return; }
@@ -440,7 +443,7 @@
     // verdicts across cells
     ["navigation", "touchdown"].forEach((st) => {
       const active = runs.filter((r) => byStage(linesOf(r.run_id), st).length);
-      if (!active.length) { verdict(`tr-v-${st}`, "", "Not started", st === "navigation" ? (App.sharedStages(state).length ? "starts after the shared stages finish" : "first stage of each cell") : "follows stage 3 in each cell"); return; }
+      if (!active.length) { verdict(`tr-v-${st}`, "", "Not started", st === "navigation" ? (App.sharedStages(state).length ? "starts after the shared stages finish" : "first stage of each cell") : `follows stage ${App.stageMeta.navigation.n || "?"} (navigation) in each cell`); return; }
       const key = st === "navigation" ? (l) => (l.window || {}).target_area_contact_rate : (l) => l.success_rate;
       const target = st === "navigation" ? 0.5 : 0.8;
       const parts = active.map((r) => {
@@ -469,7 +472,7 @@
     }));
     let note = box.querySelector(".chart-empty");
     box.classList.toggle("is-empty", !mixRuns.length);
-    if (!mixRuns.length) { if (!note) box.appendChild(App.el(`<div class="chart-empty">Outcome mix appears once a cell reaches stage 3</div>`)); }
+    if (!mixRuns.length) { if (!note) box.appendChild(App.el(`<div class="chart-empty">Outcome mix appears once a cell reaches navigation</div>`)); }
     else if (note) note.remove();
     App.chart(root.querySelector("#tr-out"), {
       type: "bar", data: { labels, datasets },
@@ -481,9 +484,9 @@
   }
 
   function renderHealth(state) {
-    const sources = [{ src: "_shared", label: "Shared 1–2" }].concat(
+    const sources = (App.sharedStages(state).length ? [{ src: "_shared", label: "Shared 1–2" }] : []).concat(
       state.runs.filter((r) => r.n_lines).map((r) => ({ src: r.run_id, label: App.cellLabel(r) })));
-    if (!focus || !sources.some((s) => s.src === focus)) focus = linesOf("_shared").length ? "_shared" : (sources[1] && sources[1].src) || "_shared";
+    if (!focus || !sources.some((s) => s.src === focus)) focus = linesOf("_shared").length && sources[0] && sources[0].src === "_shared" ? "_shared" : (sources.find((x) => x.src !== "_shared") || sources[0] || { src: "_shared" }).src;
     const seg = root.querySelector("#tr-focus");
     seg.innerHTML = sources.map((s) => `<button aria-pressed="${s.src === focus}" data-src="${fmt.esc(s.src)}">${fmt.esc(s.label)}</button>`).join("");
     seg.querySelectorAll("button").forEach((b) => b.onclick = () => { focus = b.dataset.src; render(); });

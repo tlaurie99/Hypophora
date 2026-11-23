@@ -245,7 +245,7 @@
         </div>
         <div class="card">
           <div class="card-head"><div><div class="card-title">Outcome mix over training</div><div class="card-sub">Share of the last 100 training episodes</div></div></div>
-          <div class="guide"><b>Healthy:</b> crash shrinks first, then success grows in stage 4. <b>Watch:</b> 100% crash with rising return means the reward pays for something other than flying.</div>
+          <div class="guide"><b>Healthy:</b> crash shrinks first, then success grows in touchdown. <b>Watch:</b> 100% crash with rising return means the reward pays for something other than flying.</div>
           <div class="chart-box short"><canvas id="rw-outc"></canvas></div>
           <div class="lg" id="rw-outc-lg"></div>
         </div>
