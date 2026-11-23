@@ -457,8 +457,10 @@ def _budget_checks(spec: dict) -> list[str]:
         st = spec["stages"][sn]
         # v2.4: every potential and every per-time bonus except survival (paired with the penalties by I3; the
         # flight-length trade-off it creates is checked by I11), not a fixed list, so a newly enabled bonus is counted.
-        gain = sum(abs(w) for k, w in st["active_weights"].items()
-                   if defs[k]["type"] == "potential" or (defs[k]["type"] == "bonus" and k != "survival"))
+        cap = spec["parameters"]["survival_cap_s"]["value"] / spec["parameters"]["T_nom_s"]["value"]   # review A: a
+        # per-time bonus pays up to w x cap/T_nom before the survival cap, not w
+        gain = sum(abs(w) for k, w in st["active_weights"].items() if defs[k]["type"] == "potential")
+        gain += sum(abs(w) * cap for k, w in st["active_weights"].items() if defs[k]["type"] == "bonus" and k != "survival")
         gain += sum(abs(w) * float(defs[k].get("max_total_per_weight", 1.0)) for k, w in st["active_weights"].items()
                     if defs[k]["type"] == "progress")
         floor = st["terminals"]["W_T"] + st["active_weights"].get("target_reached_terminal", 0.0)
@@ -788,6 +790,13 @@ def _env_checks(spec: dict, verbose: bool = True, fairness_list=("nodelay", "del
                 print(f"   {st:8s} {pol:16s} passes={ok}  failing: {bad}")
             if pol in ("dive", "nose_up") and ok:
                 errs.append(f"stage {st}: degenerate policy {pol} PASSES the advance rules")
+    # v2.4 (review A, two-phase): navigation's advance rules are the only gate a two-phase run uses
+    for vn in ("hudson", "lga", "teb"):
+        for fa in fairness_list:
+            for pol in ("dive", "nose_up", "zero"):
+                ok, det = check_rules(spec["stages"]["navigation"]["advance_when"]["all"], [results[(vn, fa, pol)]["metrics"]["navigation"]])
+                if ok:
+                    errs.append(f"{vn}/{fa}: scripted {pol} PASSES the navigation advance rules")
     for vn in ("hudson", "lga", "teb"):
         for fa in fairness_list:
             for pol in ("dive",):

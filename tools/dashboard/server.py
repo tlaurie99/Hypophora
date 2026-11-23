@@ -138,12 +138,18 @@ def _cached(key, path: Path, loader):
 def shared_dir() -> Path | None:
     root = runs_root()
     if root == RUNS_LIVE:
+        cfg = _yaml(ROOT / "rl_utils" / "configs" / f"{EPISODE}_train.yaml", {}) or {}
+        if not ((cfg.get("shared") or {}).get("stages") or []):
+            return None   # two-phase curriculum: nothing is shared, so never show a stale shared dir from an older attempt
         base = root / "_shared"
         if not base.exists():
             return None
         cands = [d for d in base.iterdir() if d.is_dir() and d.name.startswith(EPISODE + "-")]
-    else:   # archived attempt: shared dir kept beside the run dirs (optionally prefixed _shared_)
-        cands = [d for d in root.iterdir() if d.is_dir() and re.fullmatch(rf"(_shared_)?{EPISODE}-s\d+-[0-9a-f]+", d.name)]
+    else:   # archived attempt: shared dir kept beside the run dirs (optionally prefixed _shared_), or under _shared/
+        pat = rf"(_shared_)?{EPISODE}-s\d+-[0-9a-f]+"
+        cands = [d for d in root.iterdir() if d.is_dir() and re.fullmatch(pat, d.name)]
+        if (root / "_shared").is_dir():
+            cands += [d for d in (root / "_shared").iterdir() if d.is_dir() and re.fullmatch(pat, d.name)]
     cands = [d for d in cands if (d / "metrics.jsonl").exists() or (d / "model_final.zip").exists()]
     return max(cands, key=lambda d: d.stat().st_mtime) if cands else None
 

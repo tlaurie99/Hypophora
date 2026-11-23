@@ -59,6 +59,10 @@
     navigation: { n: 3, label: "Navigation", chapter: "Turn for the runway / river", shared: false },
     touchdown: { n: 4, label: "Touchdown", chapter: "Flare: land it or ditch it", shared: false },
   };
+  /** Stages trained once and shared by every cell: [] in the two-phase curriculum. An archived attempt that has a
+   * shared dir keeps showing it even when the current config shares nothing. */
+  const sharedStages = (s) => (s && s.shared) ? ["control", "energy"]
+    : ((((s && s.train_config) || {}).shared || {}).stages ?? ["control", "energy"]);
   const VARIANT_NAME = { hudson: "Hudson", lga: "LaGuardia", teb: "Teterboro" };
   const cellLabel = (r) => `${VARIANT_NAME[r.variant] || r.variant} · ${r.fairness === "nodelay" ? "no delay" : "35 s delay"}`;
 
@@ -233,8 +237,10 @@
       k("Throughput", last ? `${fmt.int(last.chunk_fps)}<span class="muted" style="font-size:13px"> steps/s</span>` : "—",
         last ? `${fmt.dur(last.wall_s)} wall · ${fmt.int(last.episodes_total)} episodes` : "—"),
       k("Worst-case ETA", eta ? fmt.dur(eta) : "—", budget ? `budget ${fmt.steps(budget)} steps / cell` : "budget not set"),
-      k("Shared stages 1–2", sh ? (sh.done ? "trained" : "training") : "not started",
-        sh ? `${sh.n_lines} evals · ${fmt.esc((sh.dir || "").split("/").pop())}` : "—"),
+      sharedStages(s).length
+        ? k("Shared stages 1–2", sh ? (sh.done ? "trained" : "training") : "not started",
+            sh ? `${sh.n_lines} evals · ${fmt.esc((sh.dir || "").split("/").pop())}` : "—")
+        : k("Curriculum", "two-phase", "navigation → touchdown · fresh policy per cell"),
       k("API spend", `${fmt.usd(s.cost && s.cost.usd)}<span class="muted" style="font-size:13px"> / ${fmt.usd(s.cost && s.cost.cap_usd)}</span>`,
         "training itself is local · $0"),
     ].join("");
@@ -314,5 +320,5 @@
     setInterval(poll, POLL_MS);
   }
 
-  window.App = { register, start, api, colors, fmt, chart, legend, el, openDoc, stageMeta, cellLabel, VARIANT_NAME, state: null, attempt: ATTEMPT };
+  window.App = { sharedStages, register, start, api, colors, fmt, chart, legend, el, openDoc, stageMeta, cellLabel, VARIANT_NAME, state: null, attempt: ATTEMPT };
 })();

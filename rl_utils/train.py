@@ -319,6 +319,18 @@ class StageCallback:
         return _CB()
 
 
+def resolve_cell_stages(cfg: dict, stages: tuple) -> list[str]:
+    """Stages each cell trains itself: train config `cell_stages`, else every stage not in `shared.stages`.
+    Must be non-empty, known, not shared, and in curriculum order."""
+    shared = list((cfg.get("shared") or {}).get("stages") or [])
+    cell = list(cfg.get("cell_stages") or [s for s in stages if s not in shared])
+    bad = [s for s in cell if s not in stages or s in shared]
+    if bad or not cell or cell != sorted(cell, key=stages.index):
+        raise ValueError(f"cell_stages {cell}: must be non-empty, in curriculum order, with no unknown or "
+                         f"shared stages (offending: {bad})")
+    return cell
+
+
 # ----------------------------------------------------------------------------------------------------------------------
 # trainer
 # ----------------------------------------------------------------------------------------------------------------------
@@ -627,11 +639,7 @@ class Trainer:
                              "(human decision after the timing run); use --stage-max-steps for a timing run")
         budget = float(budget) if budget is not None else math.inf
         (self.run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
-        cell_stages = list(self.cfg.get("cell_stages") or [s for s in self.reward_mod.STAGES
-                                                            if s not in self.cfg["shared"]["stages"]])
-        bad = [s for s in cell_stages if s not in self.reward_mod.STAGES or s in self.cfg["shared"]["stages"]]
-        if bad or not cell_stages:
-            raise ValueError(f"cell_stages {cell_stages}: unknown or shared stages {bad}")
+        cell_stages = resolve_cell_stages(self.cfg, self.reward_mod.STAGES)
         shared_dir = None
         if self.cfg["shared"]["stages"]:
             model_path, shared_dir = self.shared_model_path()

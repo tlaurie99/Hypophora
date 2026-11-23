@@ -71,3 +71,42 @@ def test_end_to_end_tiny_run(monkeypatch):   # ~1 min
         df = pd.read_parquet(d / "trajectories" / "best" / f"{st}.parquet")
         assert "r_progress_goal" in df.columns and "t_s" in df.columns
     shutil.rmtree(d, ignore_errors=True)
+
+
+def test_resolve_cell_stages():
+    S = ("control", "energy", "navigation", "touchdown")
+    assert T.resolve_cell_stages({"shared": {"stages": []}, "cell_stages": ["navigation", "touchdown"]}, S) == ["navigation", "touchdown"]
+    assert T.resolve_cell_stages({"shared": {"stages": ["control", "energy"]}}, S) == ["navigation", "touchdown"]
+    assert T.resolve_cell_stages({"shared": {"stages": []}}, S) == list(S)
+    for bad in ({"shared": {"stages": ["control"]}, "cell_stages": ["control", "navigation"]},   # shared stage
+                {"shared": {"stages": []}, "cell_stages": ["touchdown", "navigation"]},         # out of order
+                {"shared": {"stages": []}, "cell_stages": ["landing"]},                         # unknown
+                {"shared": {"stages": list(S)}}):                                               # nothing left
+        try:
+            T.resolve_cell_stages(bad, S)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {bad}")
+
+
+def test_end_to_end_tiny_run_four_stage(monkeypatch):   # ~1 min: the four-stage (shared control + energy) path still works
+    orig = T.Trainer.__init__
+
+    def init(self, args):
+        orig(self, args)
+        self.cfg["shared"]["stages"] = ["control", "energy"]
+        self.cfg.pop("cell_stages", None)
+
+    monkeypatch.setattr(T.Trainer, "__init__", init)
+    rid = "_pytest-train-4stage"
+    shutil.rmtree(run_dir(rid), ignore_errors=True)
+    monkeypatch.setattr("sys.argv", ["train", "--episode", "us1549", "--variant", "lga", "--fairness", "nodelay",
+                                     "--run-id", rid, "--n-envs", "1", "--stage-max-steps", "1024"])
+    T.main()
+    d = run_dir(rid)
+    assert json.loads((d / "status.json").read_text())["status"] == "done"
+    s = json.loads((d / "eval_summary.json").read_text())
+    assert [h["stage"] for h in s["stage_history"]] == ["control", "energy", "navigation", "touchdown"]
+    assert [h["shared"] for h in s["stage_history"]] == [True, True, False, False]
+    assert s["shared_dir"] is not None and s["cell_stages"] == ["navigation", "touchdown"]
+    shutil.rmtree(d, ignore_errors=True)

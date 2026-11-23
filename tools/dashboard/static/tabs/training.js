@@ -200,11 +200,11 @@
         <thead><tr><th>Cell</th><th>Status</th><th>Stages</th><th>Cell steps / budget</th><th class="num">Success</th><th class="num">Eval score</th><th>Last eval</th><th class="num">Eval flight</th><th class="num">ETA</th><th>Updated</th><th>Watchdog</th></tr></thead>
         <tbody id="tr-matrix"></tbody></table></div></div>
 
-      <div class="section-head"><div><h3>Shared curriculum · stages 1–2</h3>
+      <div class="section-head" id="tr-shared-head"><div><h3>Shared curriculum · stages 1–2</h3>
         <p class="lede">One policy, Hudson · no delay, randomised starts. A stage advances when every criterion holds over the last 100 training episodes and the 5 exact-NTSB eval flights confirm.</p></div></div>
       <div class="grid cols-2" id="tr-shared"></div>
 
-      <div class="section-head"><div><h3>Per-cell fine-tuning · stages 3–4</h3>
+      <div class="section-head"><div><h3 id="tr-cell-head">Per-cell fine-tuning · stages 3–4</h3>
         <p class="lede">All cells overlaid on stage-relative steps. Hue = target (Hudson, LaGuardia, Teterboro); dashed = 35 s human-like delay.</p></div>
         <div id="tr-cell-legend"></div></div>
       <div class="card stage-card" style="margin-bottom:12px"><div class="card-head"><div><div class="stage-n">Stage 3 · per cell<span class="cap" data-cap="navigation"></span></div><div class="card-title">Navigation — turn for the runway / river</div></div></div>
@@ -234,8 +234,17 @@
 
   function stageSpec(name) { return spec && spec.stages.find((s) => s.name === name); }
 
+  let builtTwo = null;
   function buildShared() {
     const host = root.querySelector("#tr-shared");
+    const two = !!(lastState && !App.sharedStages(lastState).length);   // two-phase: no shared stages to show
+    builtTwo = two;
+    root.querySelector("#tr-shared-head").style.display = host.style.display = two ? "none" : "";   // .section-head sets display, so [hidden] alone is overridden
+    const ph = root.querySelector("#tr-cell-head");
+    if (ph) ph.textContent = two ? "Per-cell training · navigation → touchdown" : "Per-cell fine-tuning · stages 3–4";
+    const lede = root.querySelector(".section-head .lede");
+    if (two && lede) lede.textContent = "Curriculum progress for all six cells. Two-phase curriculum: each cell trains navigation then touchdown from a fresh policy (nothing shared). Click a cell to focus it below.";
+    if (two) { host.innerHTML = ""; return; }
     host.innerHTML = ["control", "energy"].map((st) => {
       const m = App.stageMeta[st], rules = (stageSpec(st) || {}).advance_rules || [];
       return `<div class="card stage-card"><div class="card-head"><div><div class="stage-n">Stage ${m.n} · shared<span class="cap" data-cap="${st}"></span></div>
@@ -258,7 +267,8 @@
 
   function pipsFor(run, state) {
     const sh = state.shared, shHist = (sh && sh.stage_history) || [];
-    return ["control", "energy", "navigation", "touchdown"].map((st) => {
+    const shared = App.sharedStages(state);
+    return [...shared, "navigation", "touchdown"].map((st) => {
       let cls = "", tip = `Stage ${App.stageMeta[st].n} ${App.stageMeta[st].label}`;
       if (App.stageMeta[st].shared) {
         const h = shHist.find((x) => x.stage === st);
@@ -430,7 +440,7 @@
     // verdicts across cells
     ["navigation", "touchdown"].forEach((st) => {
       const active = runs.filter((r) => byStage(linesOf(r.run_id), st).length);
-      if (!active.length) { verdict(`tr-v-${st}`, "", "Not started", st === "navigation" ? "starts after the shared stages finish" : "follows stage 3 in each cell"); return; }
+      if (!active.length) { verdict(`tr-v-${st}`, "", "Not started", st === "navigation" ? (App.sharedStages(state).length ? "starts after the shared stages finish" : "first stage of each cell") : "follows stage 3 in each cell"); return; }
       const key = st === "navigation" ? (l) => (l.window || {}).target_area_contact_rate : (l) => l.success_rate;
       const target = st === "navigation" ? 0.5 : 0.8;
       const parts = active.map((r) => {
@@ -493,8 +503,9 @@
 
   function render() {
     const state = lastState; if (!root || !state) return;
+    if (spec && builtTwo !== !App.sharedStages(state).length) buildShared();   // config / attempt changed
     renderMatrix(state);
-    if (spec) { renderSharedStage(state, "control"); renderSharedStage(state, "energy"); }
+    if (spec && App.sharedStages(state).length) { renderSharedStage(state, "control"); renderSharedStage(state, "energy"); }
     renderCellStages(state);
     renderHealth(state);
     // keep the focused row highlighted after a click
