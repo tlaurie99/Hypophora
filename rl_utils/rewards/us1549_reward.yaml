@@ -616,14 +616,14 @@ variants:
       target_type: water
       free_radius_m: 1000.0        # [A] around Sully's aim point (env HUDSON_AIM_POINT, [V] touchdown position)
       sink_pref_fpm: 210.0         # [V S4] certification descent rate 3.5 fps (x60) = ideal
-      sink_max_fpm: 750.0          # [V S4]/[S12 decision] Sully's survived 12.5 fps = success limit
+      sink_max_fpm: 787.5          # [V S4]/[S12 decision] Sully's survived 12.5 fps +5 % (human, 2026-11-23) = success limit
       pitch_lo_deg: 9.5            # [V S2,S4] accident touchdown pitch  (bracket low)
       pitch_hi_deg: 11.0           # [V S3,S4] QRH/cert pitch            (bracket high)
       pitch_margin_deg: 4.0        # [env] gate margin (a +/- tolerance is a design choice, not a source)
       roll_ideal_deg: 1.0          # [A] full marks at or below 1 deg (Sully 0.4 deg [V S2])
       roll_gate_deg: 5.0           # [A, S12 decision] success gate
       cas_ideal_kt: 118.0          # [V S4] certification
-      cas_cap_kt: 125.0            # [V S4]/[S12] Sully's survived value = success cap
+      cas_cap_kt: 131.25           # [V S4]/[S12] Sully's survived value +5 % (human, 2026-11-23) = success cap
       cas_zero_kt: 150.0           # [V S3] F speed in CONF 2 (accident flight): quality -> 0 at this speed [A mapping]
       q_exponents: {sink: 0.5, pitch: 0.2, roll: 0.2, speed: 0.1}   # [A] sink dominates because the damage mechanism was descent rate [V S4]
     quality:        # q in [0,1]: how close to the ideal ditching a contact was. Used for hard_landing score and the success bonus.
@@ -635,7 +635,7 @@ variants:
         f_gear:  "1.0 if gear_pos < 0.05 else 0.0"
       q: "f_sink ** V.q_exponents['sink'] * f_pitch ** V.q_exponents['pitch'] * f_roll ** V.q_exponents['roll'] * f_speed ** V.q_exponents['speed'] * f_gear"
     outcomes:     # `score` is both the reported results-matrix score and the training terminal (x W_T x tau x (1-uncontrolled))
-      success:      {score: "P.success_score", condition: "contact inside river polygon AND sink<=750 fpm AND pitch in [5.5,15] AND |roll|<=5 AND CAS<=125 AND gear up AND not severe", training_bonus: "q"}
+      success:      {score: "P.success_score", condition: "contact inside river polygon AND sink<=787.5 fpm AND pitch in [5.5,15] AND |roll|<=5 AND CAS<=131.25 AND gear up AND not severe", training_bonus: "q"}
       hard_landing: {score: "P.hard_landing_cap * q", condition: "in the river but at least one gate failed (env reason lists which)"}
       crash:        {score: "0.0", condition: "contact outside polygon, severe touchdown (>1500 fpm or >30 deg bank), overload/overspeed/timeout. TRAINING: -C only if ALSO uncontrolled (severe/overload/...); a gentle contact outside the polygon scores 0 with no penalty."}
     gate_consistency_check: {sink_max_fpm: "limits['vs_fpm_max']", cas_cap_kt: "limits['airspeed_kt_max']", roll_gate_deg: "limits['wings_level_deg_max']"}

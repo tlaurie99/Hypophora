@@ -560,7 +560,7 @@
   function limitsFor(variant) {
     const sc = (S.scen && S.scen.success_criteria) || {};
     if (variant === "hudson") { const h = sc.hudson_ditching || {};
-      return { sink: h.touchdown_vs_fpm_max ?? 750, pitch: h.touchdown_pitch_deg || [9.5, 11], bank: h.wings_level_deg_max ?? 5, kcas: h.touchdown_airspeed_kt_max ?? 125, what: "ditching gates" }; }
+      return { sink: h.touchdown_vs_fpm_max ?? 787.5, pitch: h.touchdown_pitch_deg || [9.5, 11], bank: h.wings_level_deg_max ?? 5, kcas: h.touchdown_airspeed_kt_max ?? 131.25, what: "ditching gates" }; }
     const r = sc.runway_variants || {};
     return { sink: r.touchdown_vs_fpm_max ?? 600, pitch: null, bank: r.wings_level_deg_max ?? null, kcas: null, what: "runway gates" };
   }

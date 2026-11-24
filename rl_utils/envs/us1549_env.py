@@ -262,7 +262,7 @@ class Us1549Env(gym.Env):
         lim.setdefault("crash_vs_fpm", 1500.0)
         lim.setdefault("crash_roll_deg", 30.0)
         lim.setdefault("wings_level_deg_max", 5.0)
-        lim.setdefault("touchdown_airspeed_kt_max", 125.0)
+        lim.setdefault("touchdown_airspeed_kt_max", 131.25)
         return lim
 
     def _build_targets(self) -> None:
