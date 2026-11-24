@@ -31,6 +31,11 @@
   }
   const linesOf = (src) => (cache[src] && cache[src].lines) || [];
   const byStage = (lines, st) => lines.filter((l) => l.stage === st);
+  // Per-cell stages of the active curriculum (set in render; v3: ["waypoints"]). The two per-cell cards are laid out
+  // for navigation -> touchdown; with a single cell stage both cards read that stage (route/arrival + landing).
+  let CELL = ["navigation", "touchdown"];
+  const cardStage = (card) => (CELL.includes(card) ? card : (CELL.length === 1 ? CELL[0] : card));
+  const isCellStage = (st) => CELL.includes(st) || st === "navigation" || st === "touchdown";
   const ruleValue = (line, rule) => {
     const c = (line.criteria || []).find((x) => x.metric === rule.metric);
     if (c && c.value != null) return c.value;
@@ -298,7 +303,7 @@
   function pipsFor(run, state) {
     const sh = state.shared, shHist = (sh && sh.stage_history) || [];
     const shared = App.sharedStages(state);
-    return [...shared, "navigation", "touchdown"].map((st) => {
+    return [...shared, ...CELL].map((st) => {
       let cls = "", tip = `Stage ${App.stageMeta[st].n} ${App.stageMeta[st].label}`;
       if (App.stageMeta[st].shared) {
         const h = shHist.find((x) => x.stage === st);
@@ -320,7 +325,7 @@
     const budget = (state.train_config || {}).cell_budget_steps;
     const rows = state.runs.map((r) => {
       const c = App.colors.cell(r), last = r.last || {};
-      const inCell = last.stage === "navigation" || last.stage === "touchdown";
+      const inCell = isCellStage(last.stage);
       const frac = budget ? Math.min(r.cell_steps / budget, 1) : 0;
       const anomalies = (r.events || []).filter((e) => e.type === "anomaly");
       const miles = (r.events || []).filter((e) => e.type === "milestone");
@@ -426,7 +431,7 @@
       : last ? `<span class="muted mono">${fmt.steps(last.stage_steps)} stage steps · window ${(last.window || {}).episodes || 0} eps · ${fmt.int(last.episodes_total)} episodes total</span>` : "";
   }
 
-  function cellRuns(state) { return state.runs.filter((r) => linesOf(r.run_id).some((l) => l.stage === "navigation" || l.stage === "touchdown")); }
+  function cellRuns(state) { return state.runs.filter((r) => linesOf(r.run_id).some((l) => isCellStage(l.stage))); }
 
   /** Step cap of each stage, so a stage panel's x-axis (stage-relative steps) is not read as the cell budget. */
   function stageCaps(state) {
@@ -439,6 +444,10 @@
       navigation: navCap ? `cap ${fmt.steps(navCap)} steps (${Math.round(navFrac * 100)}% of the ${fmt.steps(B)} cell budget)` : "",
       touchdown: B ? `up to ${fmt.steps(B - (navCap || 0))} steps (rest of the ${fmt.steps(B)} cell budget${(st.touchdown || {}).stop_success_rate ? `; stops early at ${Math.round(st.touchdown.stop_success_rate * 100)}% success` : ""})` : "",
     };
+    if (CELL.length === 1 && B) {      // single per-cell stage: it gets the whole cell budget
+      const s1 = st[CELL[0]] || {};
+      caps.navigation = caps.touchdown = `up to ${fmt.steps(B)} steps (whole cell budget${s1.stop_success_rate ? `; stops early at ${Math.round(s1.stop_success_rate * 100)}% success` : ""})`;
+    }
     root.querySelectorAll(".stage-n .cap[data-cap]").forEach((n) => {
       const t = caps[n.dataset.cap];
       n.textContent = t ? ` · ${t} · x = steps within this stage` : "";
@@ -449,7 +458,7 @@
     stageCaps(state);
     const runs = cellRuns(state);
     const dimOthers = focus && runs.some((r) => r.run_id === focus);
-    const ds = (st, f) => runs.map((r) => cellDs(r, pts(byStage(linesOf(r.run_id), st), f), dimOthers && r.run_id !== focus)).filter((d) => d.data.length);
+    const ds = (st, f) => runs.map((r) => cellDs(r, pts(byStage(linesOf(r.run_id), cardStage(st)), f), dimOthers && r.run_id !== focus)).filter((d) => d.data.length);
     const wait = "No cell has reached this stage yet";
     lineChart(root.querySelector("#tr-nav-arr"), ds("navigation", (l) => (l.window || {}).target_area_contact_rate), { rate: true, yMin: 0, yMax: 1, thresholds: [{ y: 0.5, label: "advance ≥ 50%" }], emptyText: wait });
     lineChart(root.querySelector("#tr-nav-loc"), ds("navigation", (l) => (l.window || {}).loc_free_rate), { rate: true, yMin: 0, yMax: 1, thresholds: [{ y: 0.95, label: "≥ 95%" }], emptyText: wait });
@@ -457,10 +466,10 @@
     lineChart(root.querySelector("#tr-td-suc"), ds("touchdown", (l) => l.success_rate), { rate: true, yMin: 0, yMax: 1, thresholds: [{ y: 0.8, label: "stop ≥ 80%" }], emptyText: wait });
     lineChart(root.querySelector("#tr-td-score"), ds("touchdown", (l) => (l.window || {}).mean_score), { yMin: 0, yMax: 1, emptyText: wait });
     lineChart(root.querySelector("#tr-td-eval"), ds("touchdown", (l) => (l.eval || {}).mean_score), { yMin: 0, yMax: 1, emptyText: wait });
-    lineChart(root.querySelector("#tr-td-sink"), ds("touchdown", (l) => (l.window || {}).mean_td_sink_rate_fpm), { sMin: 0, thresholds: [{ y: 750, label: "Hudson 750" }, { y: 600, label: "runway 600" }], emptyText: wait });
+    lineChart(root.querySelector("#tr-td-sink"), ds("touchdown", (l) => (l.window || {}).mean_td_sink_rate_fpm), { sMin: 0, thresholds: [{ y: 787.5, label: "Hudson 787.5" }, { y: 600, label: "runway 600" }], emptyText: wait });
     [["navigation", "tr-nav-len"], ["touchdown", "tr-td-len"]].forEach(([st, id]) => {
       lineChart(root.querySelector(`#${id}`), ds(st, (l) => (evalLen(l) || {}).med), { sMin: 0, sMax: 230, thresholds: [{ y: REAL_FLIGHT_S, label: "real flight 211.6 s", color: "rgba(25,158,112,.8)" }, { y: SHORT_S, label: "short < 60 s", color: "rgba(208,59,59,.8)" }], emptyText: wait });
-      const shortCells = runs.map((r) => { const L = byStage(linesOf(r.run_id), st); return { r, f: evalLen(L[L.length - 1]) }; }).filter((x) => x.f && x.f.short);
+      const shortCells = runs.map((r) => { const L = byStage(linesOf(r.run_id), cardStage(st)); return { r, f: evalLen(L[L.length - 1]) }; }).filter((x) => x.f && x.f.short);
       const a = root.querySelector(`#tr-a-${st}`);
       if (!shortCells.length) a.hidden = true;
       else { a.hidden = false; a.innerHTML = `<span><b>Short episodes</b> — ${shortCells.map((x) => `${fmt.esc(App.cellLabel(x.r))}: ${fmt.num(x.f.med, 0)} s (${fmt.esc(reasonTxt(x.f.reasons))})`).join(" · ")} vs ${REAL_FLIGHT_S} s real flight.</span>`; }
@@ -469,12 +478,12 @@
 
     // verdicts across cells
     ["navigation", "touchdown"].forEach((st) => {
-      const active = runs.filter((r) => byStage(linesOf(r.run_id), st).length);
+      const active = runs.filter((r) => byStage(linesOf(r.run_id), cardStage(st)).length);
       if (!active.length) { verdict(`tr-v-${st}`, "", "Not started", st === "navigation" ? (App.sharedStages(state).length ? "starts after the shared stages finish" : "first stage of each cell") : `follows stage ${App.stageMeta.navigation.n || "?"} (navigation) in each cell`); return; }
       const key = st === "navigation" ? (l) => (l.window || {}).target_area_contact_rate : (l) => l.success_rate;
       const target = st === "navigation" ? 0.5 : 0.8;
       const parts = active.map((r) => {
-        const L = byStage(linesOf(r.run_id), st), v = key(L[L.length - 1]);
+        const L = byStage(linesOf(r.run_id), cardStage(st)), v = key(L[L.length - 1]);
         const since = evalsSinceBest(L.map(key));
         return { r, v, since };
       });
@@ -488,7 +497,7 @@
     });
 
     // outcome mix
-    const mixRuns = runs.map((r) => { const L = linesOf(r.run_id).filter((l) => l.stage === "navigation" || l.stage === "touchdown"); return { r, l: L[L.length - 1] }; }).filter((x) => x.l);
+    const mixRuns = runs.map((r) => { const L = linesOf(r.run_id).filter((l) => isCellStage(l.stage)); return { r, l: L[L.length - 1] }; }).filter((x) => x.l);
     const box = root.querySelector("#tr-out-box");
     box.style.height = `${Math.max(120, 44 + mixRuns.length * 34)}px`;
     const labels = mixRuns.map((x) => `${App.cellLabel(x.r)} · S${App.stageMeta[x.l.stage].n}`);
@@ -711,9 +720,30 @@
     lineChart(root.querySelector("#tr-dg-succ"), succ, { yMin: 0, yMax: 1, rate: true, bands, xLabel: "timesteps", xMin: 0 });
   }
 
+  /** Single per-cell stage (v3 waypoints): both cards show that stage, titled by what they measure. */
+  function labelCellCards() {
+    if (CELL.length !== 1) return;
+    const st = CELL[0], m = App.stageMeta[st] || { label: st };
+    const set = (card, n, title) => {
+      const v = root.querySelector(`#tr-v-${card}`); if (!v) return;
+      const c = v.closest(".stage-card");
+      const ne = c.querySelector(`#tr-n-${card}`), te = c.querySelector(".card-title");
+      if (ne) ne.textContent = n; if (te) te.textContent = title;
+    };
+    set("navigation", `Stage 1 · per cell · ${m.label}`, `${m.label} — route and arrival`);
+    set("touchdown", `Stage 1 · per cell · ${m.label}`, `${m.label} — landing outcome`);
+    const ph = root.querySelector("#tr-cell-head"); if (ph) ph.textContent = `Per-cell training · ${m.label} (single stage)`;
+    const sub = root.querySelector("#tr-out-box") && root.querySelector("#tr-out-box").closest(".card").querySelector(".card-sub");
+    if (sub) sub.textContent = `Last 100 training episodes of each cell (stage: ${m.label})`;
+  }
+
   function render() {
     const state = lastState; if (!root || !state) return;
+    const sh = App.sharedStages(state);
+    CELL = App.activeStages(state).filter((s) => !sh.includes(s));
+    if (!CELL.length) CELL = ["navigation", "touchdown"];
     if (spec && builtTwo !== !App.sharedStages(state).length) buildShared();   // config / attempt changed
+    labelCellCards();
     renderMatrix(state);
     if (spec && App.sharedStages(state).length) { renderSharedStage(state, "control"); renderSharedStage(state, "energy"); }
     renderCellStages(state);
