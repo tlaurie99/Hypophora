@@ -6,6 +6,9 @@ route.update(x, y, h)  advances past a waypoint once the aircraft has PASSED it 
                        is never revisited; crossing a later waypoint's line re-syncs the route there.
                        A pass counts as CAPTURED when, at the crossing, the horizontal miss <= capture_lateral_m and the
                        height error <= capture_alt_ft. Returns (n_passed_now, n_captured_now).
+                       route.last_credit (human, 2026-11-23): graded capture credit of THIS update, in [0, 1]:
+                       1 - sqrt((miss / capture_lateral_m)^2 + (height error / capture_alt_ft)^2), floored at 0 -- 1 on
+                       the route point, falling linearly to 0 at the edge of the capture ellipse (0 in the box corners).
 route.remaining_m(x, y, h)  3D distance to the current waypoint + the route length after it (0 once all are passed).
 
 Route sources:
@@ -46,6 +49,7 @@ class Route:
         self.start_xy = np.asarray(start_xy if start_xy is not None else xy[0], dtype=np.float64)
         self.idx = self.passed = self.captured = self.skipped = 0
         self.captured_idx: list[int] = []
+        self.last_credit = self.credit_total = 0.0
         self._prev = self.start_xy.copy()
 
     @property
@@ -60,6 +64,7 @@ class Route:
         """Start of an episode: skip the waypoints already behind the start position (no capture credit)."""
         self.idx = self.passed = self.captured = 0
         self.captured_idx = []
+        self.last_credit = self.credit_total = 0.0
         d = self._dots(x, y)
         while self.idx < self.n - 1 and d[self.idx] >= 0.0:
             self.idx += 1
@@ -70,6 +75,7 @@ class Route:
         p0 = self._prev
         d0, d1 = self._dots(*p0), self._dots(x, y)
         self._prev = np.array([x, y], dtype=np.float64)
+        self.last_credit = 0.0
         hit, miss = None, 0.0
         for j in range(self.n - 2, self.idx - 1, -1):          # the most advanced crossing wins (re-sync)
             if d0[j] < 0.0 <= d1[j]:
@@ -93,6 +99,8 @@ class Route:
         n_cap = int(miss <= self.cap_lat and abs(h_ft - w[2]) <= self.cap_alt)
         if n_cap:
             self.captured_idx.append(hit)
+            self.last_credit = max(0.0, 1.0 - math.hypot(miss / self.cap_lat, (h_ft - w[2]) / self.cap_alt))
+            self.credit_total += self.last_credit
         n_pass = hit - self.idx + 1
         self.idx = hit + 1
         self.passed += n_pass

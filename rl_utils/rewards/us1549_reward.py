@@ -541,10 +541,10 @@ def _ladder_return(spec: dict, vn: str, stage: str, tpl: dict, t_end: float, kin
             ri.update(aim_d3_m=d, goal_phase=ph)
         if route_full:   # review A #5: fly the WHOLE route, capturing every waypoint (evenly spaced) by t_end
             f = min(t / t_end, 1.0)
-            ri.update(route_remaining_m=R0 * (1.0 - f),
-                      wp_captured_now=int(math.floor(f * n_wp + 1e-9)) - int(math.floor(max(t - 0.1, 0.0) / t_end * n_wp + 1e-9)))
+            ncap = int(math.floor(f * n_wp + 1e-9)) - int(math.floor(max(t - 0.1, 0.0) / t_end * n_wp + 1e-9))
+            ri.update(route_remaining_m=R0 * (1.0 - f), wp_captured_now=ncap, wp_capture_credit_now=float(ncap))   # on the route: credit 1
         else:
-            ri.update(route_remaining_m=R0, wp_captured_now=0)
+            ri.update(route_remaining_m=R0, wp_captured_now=0, wp_capture_credit_now=0.0)
         return ri
     rs.reset(A(_ideal_air_ri(tpl, 0.0), 0.0))
     n_c = int(round(t_end / 0.1))

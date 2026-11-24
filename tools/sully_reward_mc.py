@@ -98,7 +98,7 @@ def kinematic(dlat: np.ndarray, dh: np.ndarray, detail: bool = False) -> dict:
         return ri
 
     ri0 = ri_at(0, False)
-    ri0.update(wp_passed_now=0, wp_captured_now=0)
+    ri0.update(wp_passed_now=0, wp_captured_now=0, wp_capture_credit_now=0.0)
     rs.reset(ri0)
     und = dis = 0.0
     terms: dict[str, float] = {}
@@ -106,7 +106,7 @@ def kinematic(dlat: np.ndarray, dh: np.ndarray, detail: bool = False) -> dict:
     for i in range(1, n):
         npass, ncap = route.update(xy[i, 0], xy[i, 1], h[i])
         ri = ri_at(i, i == n - 1)
-        ri.update(wp_passed_now=npass, wp_captured_now=ncap)
+        ri.update(wp_passed_now=npass, wp_captured_now=ncap, wp_capture_credit_now=route.last_credit)
         r, parts = rs.step(ri)
         und += r
         dis += gamma ** ((i - 1) // K) * r

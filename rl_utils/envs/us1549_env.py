@@ -908,6 +908,7 @@ class Us1549Env(gym.Env):
         self.route.reset_progress(x, y, h)
         self.route_start_remaining_m = max(self.route.remaining_m(x, y, h), 1.0)
         self.wp_passed_now = self.wp_captured_now = 0
+        self.route.last_credit = 0.0
 
     def _wp_features(self, x: float, y: float, heading_deg: float, agl_ft: float) -> dict[str, float]:
         r = self.route
@@ -1034,6 +1035,7 @@ class Us1549Env(gym.Env):
             wp_index=int(self.route.idx), wp_count=int(self.route.n), wp_skipped=int(self.route.skipped),
             wp_capturable=int(self.route.capturable),
             wp_passed_now=int(self.wp_passed_now), wp_captured_now=int(self.wp_captured_now),
+            wp_capture_credit_now=float(self.route.last_credit),
             wp_passed_total=int(self.route.passed), wp_captured_total=int(self.route.captured),
             wp_d3_m=self.route.d3_m(x, y, st["alt_agl_ft"]),
             route_remaining_m=self.route.remaining_m(x, y, st["alt_agl_ft"]),
