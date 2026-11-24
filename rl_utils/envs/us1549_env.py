@@ -23,6 +23,7 @@ from .common.failure_injection import Apu, EngineOut, apply_failures, update_fai
 from .common.fbw import NormalLawParams, SidestickNormalLaw
 from .common.geo import FT_TO_M, GeoFrame, RunwayGeom, bearing_deg, corridor_polygon, point_in_polygon, wrap180
 from .common.human_factors import ActionDelay, FdrReplay, HumanFactors, ObservationNoise
+from .common.route import Route, dubins_route, fdr_route
 from .common.jsbsim_core import DEG, FPS_TO_KT, JsbsimSim, pressure_to_msl_offset_ft
 from .common.scenario_io import REPO_ROOT, load_scenario, merged_limits
 
@@ -146,6 +147,26 @@ TD_BEYOND_THRESHOLD_M = 300.0
 FAP_GATE_LATERAL_M = 1500.0     # passing the FAP counts only within +-1.5 km of the centreline ...
 FAP_GATE_HDG_DEG = 90.0         # ... and moving in the landing direction (|heading error| < 90 deg)
 
+# Waypoint route (human decision 2026-11-23, reward v3; common/route.py). hudson: Sully's FDR track + altitude; runways:
+# Dubins path from the agent's start pose to the FAP above, then the straight final; heights fall linearly to 0 at the
+# touchdown point. The route advances past a waypoint as soon as it is PASSED (captured or not).
+WP_SPACING_M = 1000.0           # [A] one waypoint per km of route
+WP_CAPTURE_LATERAL_M = 400.0    # [A] horizontal miss that still counts as captured
+WP_CAPTURE_ALT_FT = 300.0       # [A] height error that still counts as captured
+WP_TURN_RADIUS_M = 1600.0       # [A] ~35 deg bank at ~205 KCAS (Sully's peak bank 35.5 deg)
+WP_FIELDS = (
+    ("wp_distance_km", "km", 0.0, 20.0),              # 3D distance to the current waypoint
+    ("wp_bearing_rel_deg", "deg", -180.0, 180.0),     # bearing to it minus own heading
+    ("wp_height_err_ft", "ft", -3000.0, 3000.0),      # own AGL minus its height (+ = above)
+    ("wp_cross_track_m", "m", -3000.0, 3000.0),       # offset from the current leg (+ = right of track)
+    ("wp_leg_heading_err_deg", "deg", -180.0, 180.0), # route direction at the waypoint minus own heading
+    ("wp_next_distance_km", "km", 0.0, 20.0),         # the waypoint after it
+    ("wp_next_bearing_rel_deg", "deg", -180.0, 180.0),
+    ("wp_next_height_err_ft", "ft", -3000.0, 3000.0),
+    ("wp_remaining_frac", "-", 0.0, 1.5),             # remaining route / route length at the start
+)
+_FDR_ROUTE_CACHE: dict = {}
+
 
 def obs_field_list() -> list[tuple[str, str, float, float]]:
     """Full ordered (name, unit, low, high) list of the observation vector."""
@@ -155,6 +176,7 @@ def obs_field_list() -> list[tuple[str, str, float, float]]:
             lo, hi = TARGET_BOUNDS[f]
             fields.append((f"target{k}_{f}", {"valid": "0/1", "distance_km": "km", "cross_track_m": "m"}.get(f, "deg"), lo, hi))
     fields.extend(GOAL_FIELDS)
+    fields.extend(WP_FIELDS)
     bounds = {n: (lo, hi) for n, _, lo, hi in CORE_OBS}
     for s in range(1, HISTORY_LEN + 1):
         for ch in HISTORY_CHANNELS:
@@ -343,6 +365,7 @@ class Us1549Env(gym.Env):
         self._update_history(force=True)
         self.goal_phase = 0
         self._update_aim()
+        self._build_route()
         obs = self._observation()
         info = self._info(terminated=self.outcome is not None)
         info["replay_trajectory"] = self.replay_states
@@ -359,6 +382,8 @@ class Us1549Env(gym.Env):
         self.step_count += 1
         self._update_history(force=False)
         self._update_aim()
+        st = self._state_dict()
+        self.wp_passed_now, self.wp_captured_now = self.route.update(st["x_east_m"], st["y_north_m"], st["alt_agl_ft"])
 
         truncated = False
         if self.outcome is None and self.t_s >= self.max_time_s:
@@ -862,6 +887,43 @@ class Us1549Env(gym.Env):
         st = self._state_dict()
         self._aim = self._aim_geometry(st["x_east_m"], st["y_north_m"], st["heading_true_deg"], st["alt_agl_ft"])
 
+    def _build_route(self) -> None:
+        """Waypoint route for this episode, from the pose where the agent takes control (see WP_* constants)."""
+        st = self._state_dict()
+        x, y, h = st["x_east_m"], st["y_north_m"], st["alt_agl_ft"]
+        if self.target_type == "water":
+            key = (str(self.scn_dir), WP_SPACING_M)
+            if key not in _FDR_ROUTE_CACHE:
+                _FDR_ROUTE_CACHE[key] = fdr_route(self.frame, self.scn_dir / "ground_truth.parquet", WP_SPACING_M,
+                                                  self.aim.threshold_xy)
+            pts = _FDR_ROUTE_CACHE[key]
+        else:
+            g = self.goal
+            fap, td = self._aim_points()
+            to_xy = lambda s_, d_: (g.start_xy[0] + g._ux * s_ + g._uy * d_, g.start_xy[1] + g._uy * s_ - g._ux * d_)  # noqa: E731
+            pts = dubins_route(x, y, st["heading_true_deg"], h, to_xy(fap[0], fap[1]), to_xy(td[0], td[1]), g.heading_deg,
+                               WP_TURN_RADIUS_M, WP_SPACING_M)
+        self.route = Route(pts, WP_CAPTURE_LATERAL_M, WP_CAPTURE_ALT_FT)
+        self.route.reset_progress(x, y, h)
+        self.route_start_remaining_m = max(self.route.remaining_m(x, y, h), 1.0)
+        self.wp_passed_now = self.wp_captured_now = 0
+
+    def _wp_features(self, x: float, y: float, heading_deg: float, agl_ft: float) -> dict[str, float]:
+        r = self.route
+        out = {}
+        for pre, k in (("wp", 0), ("wp_next", 1)):
+            w = r.peek(k)
+            if w is None:
+                out.update({f"{pre}_distance_km": 0.0, f"{pre}_bearing_rel_deg": 0.0, f"{pre}_height_err_ft": 0.0})
+            else:
+                out.update({f"{pre}_distance_km": r.d3_m(x, y, agl_ft, k) / 1000.0,
+                            f"{pre}_bearing_rel_deg": wrap180(bearing_deg(x, y, w[0], w[1]) - heading_deg),
+                            f"{pre}_height_err_ft": agl_ft - w[2]})
+        out["wp_cross_track_m"] = r.cross_track_m(x, y)
+        out["wp_leg_heading_err_deg"] = wrap180(r.leg_heading_deg() - heading_deg)
+        out["wp_remaining_frac"] = r.remaining_m(x, y, agl_ft) / self.route_start_remaining_m
+        return out
+
     def _core_values(self) -> dict[str, float]:
         st = self._state_dict()
         h = math.radians(st["heading_true_deg"])
@@ -905,6 +967,7 @@ class Us1549Env(gym.Env):
         # review v2.3 B2: the observed 3D distance uses the (noisy) instrument AGL, like the height error
         s_, d_, aim = self._aim_pt
         obs_d3 = math.sqrt((s_ - aim[0]) ** 2 + (d_ - aim[1]) ** 2 + ((core["altitude_agl_ft"] - aim[2]) * FT_TO_M) ** 2)
+        vals.update(self._wp_features(x, y, st["heading_true_deg"], core["altitude_agl_ft"]))   # noisy AGL
         vals.update(goal_phase=a["goal_phase"], aim_distance_km=obs_d3 / 1000.0, aim_bearing_rel_deg=a["aim_bearing_rel_deg"],
                     aim_height_err_ft=a["aim_height_err_ft"] + (core["altitude_agl_ft"] - st["alt_agl_ft"]))
         hist = list(self.history)[::-1]          # most recent first: hist1s = 1 s ago
@@ -966,6 +1029,13 @@ class Us1549Env(gym.Env):
             goal_phase=int(self._aim["goal_phase"]), aim_d3_m=self._aim["aim_d3_m"], fap_d3_m=self._aim["fap_d3_m"],
             td_d3_m=self._aim["td_d3_m"],
             in_water_region=bool(point_in_polygon(x, y, self.river_poly)),
+            # waypoint route (reward v3): counters, events of THIS step, 3D distance along the rest of the route
+            wp_index=int(self.route.idx), wp_count=int(self.route.n), wp_skipped=int(self.route.skipped),
+            wp_passed_now=int(self.wp_passed_now), wp_captured_now=int(self.wp_captured_now),
+            wp_passed_total=int(self.route.passed), wp_captured_total=int(self.route.captured),
+            wp_d3_m=self.route.d3_m(x, y, st["alt_agl_ft"]),
+            route_remaining_m=self.route.remaining_m(x, y, st["alt_agl_ft"]),
+            route_start_remaining_m=self.route_start_remaining_m,
             # touchdown record (None until first contact)
             touchdown=self.td is not None, td_sink_rate_fpm=td.get("sink_rate_fpm"), td_pitch_deg=td.get("pitch_deg"),
             td_roll_deg=td.get("roll_deg"), td_airspeed_kcas=td.get("airspeed_kcas"),

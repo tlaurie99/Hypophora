@@ -58,6 +58,7 @@
     energy: { n: 2, label: "Energy", chapter: "Best glide: speed is altitude", shared: true },
     navigation: { n: 3, label: "Navigation", chapter: "Turn for the runway / river", shared: false },
     touchdown: { n: 4, label: "Touchdown", chapter: "Flare: land it or ditch it", shared: false },
+    waypoints: { n: 5, label: "Waypoints", chapter: "Fly the route, waypoint by waypoint, and land", shared: false },
   };
   /** Stages trained once and shared by every cell: [] in the two-phase curriculum. An archived attempt that has a
    * shared dir keeps showing it even when the current config shares nothing. */

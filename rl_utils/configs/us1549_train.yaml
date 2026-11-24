@@ -37,7 +37,8 @@ ppo:                          # [A] standard continuous-control PPO settings, tu
 # finished (~1.5M steps) the policy's action std had collapsed to ~0.2, so navigation started with little exploration.
 # Each cell now trains navigation -> touchdown from a fresh policy (std exp(log_std_init) ~0.6). Set
 # shared.stages back to [control, energy] and drop cell_stages to restore the four-stage curriculum.
-cell_stages: [navigation, touchdown]
+# HUMAN DECISION 2026-11-23 (branch waypoints, reward v3): ONE stage, a waypoint route from takeover to touchdown.
+cell_stages: [waypoints]
 shared:                       # stage_sharing in the reward spec: stages trained once, then fine-tuned per cell ([] = none)
   variant: hudson
   fairness: nodelay
@@ -52,6 +53,7 @@ stages:                       # per-stage limits; a stage advances early when it
   energy:     {min_steps: 100000, max_steps: 3000000}
   navigation: {min_steps: 200000, max_frac_of_cell_budget: 0.4}
   touchdown:  {min_steps: 200000, stop_success_rate: 0.80}   # stop_when in the reward spec
+  waypoints:  {min_steps: 200000, stop_success_rate: 0.80}   # v3 single stage
 
 # DECISION (human, 2026-11-21): set after the timing run. Steps for stages 3+4 in each of the 6 cells.
 # The trainer refuses to start a full run while this is null (use --stage-max-steps for a timing run).

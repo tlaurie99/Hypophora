@@ -57,12 +57,16 @@ def test_end_to_end_tiny_run(monkeypatch):   # ~1 min
     assert json.loads((d / "status.json").read_text())["status"] == "done"
     s = json.loads((d / "eval_summary.json").read_text())
     assert s["episodes"] == 5 and sum(s["outcomes"].values()) == 5
-    # two-phase curriculum (train config: shared.stages [], cell_stages [navigation, touchdown]): no shared checkpoint
-    assert [h["stage"] for h in s["stage_history"]] == ["navigation", "touchdown"]
+    # reward v3 (train config: shared.stages [], cell_stages [waypoints]): one stage, no shared checkpoint
+    assert [h["stage"] for h in s["stage_history"]] == ["waypoints"]
     assert s["shared_dir"] is None and not any(h["shared"] for h in s["stage_history"])
     assert len(list((d / "trajectories").glob("ep_*.parquet"))) == 5
     lines = [json.loads(x) for x in (d / "metrics.jsonl").read_text().splitlines()]
-    assert {m["stage"] for m in lines} == {"navigation", "touchdown"}
+    assert {m["stage"] for m in lines} == {"waypoints"}
+    for m in lines:   # v3: only the four reward kinds, plus the waypoint metrics in the window
+        assert set(m["reward_terms"]) == {"uncontrolled_ending_penalty", "bank_limit", "overspeed", "load_factor",
+                                          "waypoint_capture", "route_progress", "terminal_score", "terminal_quality_bonus"}
+        assert "wp_captured_frac" in m["window"] and "wp_passed_frac" in m["window"]
     # MLP PPO + obs-only VecNormalize + ent_coef/target_kl (train config 2026-11-23): per-update diagnostics and
     # feature probes logged, obs stats saved beside every checkpoint
     assert s["algo"] == "ppo"
@@ -75,12 +79,13 @@ def test_end_to_end_tiny_run(monkeypatch):   # ~1 min
     for z in (d / "checkpoints").glob("*.zip"):
         assert z.with_suffix(".vecnormalize.pkl").exists(), z.name
     # best eval flight per stage (dashboard): parquet with per-tick reward terms + json meta
-    for st in ("navigation", "touchdown"):
+    for st in ("waypoints",):
         meta = json.loads((d / "trajectories" / "best" / f"{st}.json").read_text())
         assert meta["stage"] == st and meta["return"] is not None
+        assert len(meta["route"]) >= 8 and len(meta["route"][0]) == 3     # v3 waypoint route for the dashboard map
         import pandas as pd
         df = pd.read_parquet(d / "trajectories" / "best" / f"{st}.parquet")
-        assert "r_progress_goal" in df.columns and "t_s" in df.columns
+        assert "r_route_progress" in df.columns and "r_waypoint_capture" in df.columns and "t_s" in df.columns
     shutil.rmtree(d, ignore_errors=True)
 
 
@@ -106,7 +111,7 @@ def test_end_to_end_tiny_run_four_stage(monkeypatch):   # ~1 min: the four-stage
     def init(self, args):
         orig(self, args)
         self.cfg["shared"]["stages"] = ["control", "energy"]
-        self.cfg.pop("cell_stages", None)
+        self.cfg["cell_stages"] = ["navigation", "touchdown"]
 
     monkeypatch.setattr(T.Trainer, "__init__", init)
     rid = "_pytest-train-4stage"
@@ -189,3 +194,31 @@ def test_new_model_uses_anti_collapse_settings():
         assert isinstance(venv, VecNormalize) and venv.norm_obs and not venv.norm_reward
     finally:
         venv.close()
+
+
+def test_waypoint_route_advances_on_pass_and_progress_is_path_independent():
+    from rl_utils.envs.common.route import Route, dubins_path
+    r = Route([(0.0, 1000.0, 2000.0), (0.0, 2000.0, 1500.0), (0.0, 3000.0, 0.0)], capture_lateral_m=400, capture_alt_ft=300)
+    r.reset_progress(0.0, 0.0, 2500.0)
+    assert r.idx == 0 and abs(r.remaining_m(0.0, 0.0, 2000.0) - 3000.0) < 1e-6
+    assert r.update(100.0, 1001.0, 2100.0) == (1, 1)          # passed inside tolerance: captured
+    assert r.update(2000.0, 2001.0, 1500.0) == (1, 0)         # passed 2 km to the side: NOT captured, still moves on
+    assert r.idx == 2 and r.passed == 2 and r.captured == 1
+    assert r.update(2000.0, 2500.0, 1000.0) == (0, 0)         # a missed waypoint is never revisited
+    # a start beyond the first waypoint skips it (delay35 takeover)
+    r.reset_progress(0.0, 1500.0, 1800.0)
+    assert r.idx == 1 and r.skipped == 1
+    p = dubins_path(0.0, 0.0, 0.0, -5000.0, -3000.0, 135.0, 1600.0)
+    assert abs(p[-1][0] + 5000.0) < 1.0 and abs(p[-1][1] + 3000.0) < 1.0
+
+
+def test_env_builds_waypoint_route_for_every_cell():
+    from rl_utils.envs.us1549_env import Env
+    for v in ("hudson", "lga", "teb"):
+        e = Env(v, "nodelay", seed=0, eval_mode=True)
+        o, info = e.reset()
+        ri = info["reward_inputs"]
+        assert o.shape == e.observation_space.shape
+        assert ri["wp_count"] >= 8 and ri["wp_index"] == 0 and ri["route_remaining_m"] > 5000.0
+        assert abs(e.route.pts[-1][2]) < 1e-6                 # the route ends on the surface
+        e.close()

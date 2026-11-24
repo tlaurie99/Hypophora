@@ -3,7 +3,7 @@
  * Identity: Chip = variant hue, solid; Sully = neutral gray, dashed; crew replay (delay35) = white dotted.
  */
 (function () {
-  const STAGES = ["control", "energy", "navigation", "touchdown", "final"];
+  const STAGES = ["control", "energy", "navigation", "touchdown", "waypoints", "final"];
   // numbered by the active curriculum (two-phase: 1 · Navigation, 2 · Touchdown); App.stageMeta is renumbered per poll
   const STAGE_LABEL = new Proxy({}, { get: (_, st) => st === "final" ? "Final" : `${(App.stageMeta[st] || {}).n || "–"} · ${(App.stageMeta[st] || {}).label || st}` });
   const stagesNow = () => [...App.activeStages(App.state), "final"];
@@ -109,7 +109,7 @@
     const lines = await getMetrics(src);
     for (let i = lines.length - 1; i >= 0; i--) {
       const m = lines[i];
-      if (m.stage === (stage === "final" ? "touchdown" : stage) && m.eval && m.eval.per_seed) {
+      if (m.stage === (stage === "final" ? (App.activeStages(App.state).slice(-1)[0] || "touchdown") : stage) && m.eval && m.eval.per_seed) {
         const hit = m.eval.per_seed.find((e) => e.seed === seed);
         if (hit) return { ...hit, how: "last eval of the stage" };
       }
@@ -213,6 +213,20 @@
       const last = fdr.filter((r) => r.x != null).slice(-1)[0];
       if (last) { const [px, py] = P(last.x, last.y); c.fillStyle = "#d4d4d4"; c.font = "11px Geist, sans-serif"; c.fillText("Sully · ditched t=208 s", px + 8, py + 14);
         c.beginPath(); c.arc(px, py, 3.5, 0, 7); c.fill(); }
+    }
+    // v3 waypoint route of the shown flight (best-flight meta `route`: [lat, lon, height ft AGL]); hollow = not captured
+    const route = opts.route;
+    if (route && route.length) {
+      c.save(); c.strokeStyle = colors.alpha(css("--text-primary"), thumb ? 0.35 : 0.55); c.lineWidth = 1; c.setLineDash([4, 4]);
+      c.beginPath(); route.forEach(([la, lo], i) => { const [px, py] = P(...proj(la, lo)); i ? c.lineTo(px, py) : c.moveTo(px, py); }); c.stroke();
+      c.setLineDash([]);
+      const cap = new Set(opts.routeCaptured || []);
+      route.forEach(([la, lo, h], i) => {
+        const [px, py] = P(...proj(la, lo)); c.beginPath(); c.arc(px, py, thumb ? 1.8 : 3.5, 0, 7);
+        if (cap.has(i)) { c.fillStyle = css("--good"); c.fill(); } else { c.strokeStyle = colors.alpha(css("--text-primary"), 0.7); c.stroke(); }
+        if (!thumb && i % 3 === 0) { c.fillStyle = css("--text-muted"); c.font = "10px Geist Mono, monospace"; c.fillText(`${Math.round(h)} ft`, px + 6, py - 6); }
+      });
+      c.restore();
     }
     // Chip tracks
     const hue = colors.variant(variant);
@@ -482,7 +496,9 @@
   function renderMap() {
     const cv = S.el && S.el.querySelector("#fl-map"); if (!cv || !S.fdrRows) return;
     const cur = S.cur || { tracks: [], info: runInfo("_shared") };
-    S.mapGeo = drawMap(cv, { tracks: cur.tracks, fdr: S.fdrRows, variant: cur.info.variant, hoverT: S.hoverT });
+    const bi = (S.index || []).find((e) => e.src === S.sel.src && e.stage === S.sel.stage && e.best) || {};
+    S.mapGeo = drawMap(cv, { tracks: cur.tracks, fdr: S.fdrRows, variant: cur.info.variant, hoverT: S.hoverT,
+      route: bi.best && bi.best.route, routeCaptured: bi.best && bi.best.route_captured });
     const hue = colors.variant(cur.info.variant);
     const items = [{ label: `Chip · ${cur.info.label}`, color: hue }, { label: "Sully (FDR)", color: "#d4d4d4", dash: true }];
     if (cur.info.fairness !== "nodelay") items.push({ label: "crew replay (35 s)", color: "#ffffff", dash: true });

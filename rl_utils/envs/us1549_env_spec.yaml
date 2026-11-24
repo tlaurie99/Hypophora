@@ -59,7 +59,7 @@ action_space:
 
 observation_space:
   type: Box
-  shape: [87]
+  shape: [96]
   dtype: float32
   note: "Out-of-range values are clipped. Noise (fairness != nodelay) is applied to airspeed_kcas (sigma 2 kt) and altitude_msl_ft / altitude_agl_ft (sigma 20 ft), and to the history channels."
   core:        # first 28 entries, in order
@@ -110,6 +110,11 @@ observation_space:
     bounds: {goal_distance_km: [0, 20], goal_bearing_rel_deg: [-180, 180], goal_heading_err_deg: [-180, 180], goal_cross_track_m: [-3000, 3000], goal_glide_margin_km: [-10, 10]}
     goal_per_variant: {hudson: "Sully's aim point", lga: "runway 13", teb: "runway 19"}
     note: "variant yaml target.goal_runway. The reward's target_* inputs (distance, heading error, cross-track, glide margin) use the SAME goal (previously the nearest threshold, which switched mid-flight). Landing on any listed runway still counts as success. goal_glide_margin_km uses the noisy AGL."
+  waypoints:   # 9 features after the goal block (2026-11-23, reward v3, human decision): the cell's waypoint route
+    names: [wp_distance_km, wp_bearing_rel_deg, wp_height_err_ft, wp_cross_track_m, wp_leg_heading_err_deg, wp_next_distance_km, wp_next_bearing_rel_deg, wp_next_height_err_ft, wp_remaining_frac]
+    route: "common/route.py. hudson: Sully's FDR track + corrected altitude every 1 km to the aim point; lga/teb: Dubins path (R 1600 m) from the takeover pose to the FAP (goal centreline, 3 km before touchdown), then the straight final, heights linear to 0 ft at touchdown, every 1 km"
+    advance: "the route moves to the next waypoint once the current one is PASSED (crossed the line through it, perpendicular to the route), captured or not; captured = horizontal miss <= 400 m and height error <= 300 ft at the crossing. Waypoints behind the takeover pose (delay35) are skipped."
+    note: "distances are 3D; height errors use the noisy AGL. reward_inputs carry wp_* counters and route_remaining_m."
   history:     # 5 s of 1 Hz history, names hist{1..5}s_{channel}, most recent first
     seconds: 5
     channels: [airspeed_kcas, altitude_msl_ft, vertical_speed_fpm, pitch_deg, roll_deg, aoa_deg]

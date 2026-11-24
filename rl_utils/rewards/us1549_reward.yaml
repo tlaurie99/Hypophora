@@ -10,7 +10,7 @@
 # Helpers: clip(x,lo,hi), interp(x,xs,ys) (piecewise linear, clamped at the ends), exp, sqrt, abs, max, min, bool.
 
 spec: us1549_reward
-version: 2.4   # v2.4 (2026-11-23, branch two-phase): stabilising bonuses in navigation for the two-phase curriculum, see changes_v2_4. v2.3 (2026-11-22): 3D FAP -> touchdown progress reward, see changes_v2_3. v2.2: single goal per cell, see changes_v2_2. v2 (reward designer, after attempt 1) + v2.1 fixes from the adversarial code review (see changes_after_review)
+version: 3.0   # v3.0 (2026-11-23, branch waypoints): single `waypoints` stage, waypoint route the whole way, only capture + route progress + terminal + bank/overspeed/g penalties (see stages.waypoints). v2.4 (2026-11-23, branch two-phase): stabilising bonuses in navigation for the two-phase curriculum, see changes_v2_4. v2.3 (2026-11-22): 3D FAP -> touchdown progress reward, see changes_v2_3. v2.2: single goal per cell, see changes_v2_2. v2 (reward designer, after attempt 1) + v2.1 fixes from the adversarial code review (see changes_after_review)
 env_spec: rl_utils/envs/us1549_env_spec.yaml
 scenario: scenario/us1549/scenario.yaml
 
@@ -166,6 +166,16 @@ inputs:   # every key used below, from info["reward_inputs"] (rl_utils/envs/us15
   aim_d3_m: "m, 3D distance (along, lateral, height) to the current aim: the FAP in phase 0, the touchdown point in phase 1 (runways: threshold + 300 m on the surface; hudson: Sully's aim point on the water)"
   fap_d3_m: "m, 3D distance to the FAP"
   td_d3_m: "m, 3D distance to the touchdown point"
+  wp_count: "v3: number of waypoints on this episode's route (env common/route.py)"
+  wp_skipped: "v3: waypoints already behind the aircraft when the agent took control (delay35); never paid"
+  wp_index: "v3: index of the current waypoint (= waypoints passed so far + skipped)"
+  wp_passed_now: "v3: waypoints passed on THIS env step (captured or not; the route then moves on)"
+  wp_captured_now: "v3: waypoints passed on this step within 400 m horizontally and 300 ft of their height"
+  wp_passed_total: "v3: waypoints passed so far this episode"
+  wp_captured_total: "v3: waypoints captured so far this episode"
+  wp_d3_m: "v3: m, 3D distance to the current waypoint"
+  route_remaining_m: "v3: m, 3D distance to the current waypoint + the route length after it (0 when all are passed)"
+  route_start_remaining_m: "v3: m, route_remaining_m at takeover (normaliser of route_progress)"
   touchdown: "bool, first ground/water contact has happened"
   td_sink_rate_fpm: "ft/min at first contact (None before)"
   td_pitch_deg: "deg at first contact"
@@ -556,6 +566,45 @@ stages:
       window: {episodes: 100, source: "training episodes, last 100"}
       report_only_metrics: [success_rate, outcome_histogram, mean_td_sink_rate_fpm, mean_score, controlled_contact_rate, flight_time_s]
       stop_when: "success_rate >= 0.80 (training window) AND all 5 eval seeds evaluated, OR the per-cell budget (25M steps, human decision 2026-11-22) is spent (plateau stop OFF since v2.2). A cell where success stays near 0 is a RESULT (the NTSB infeasibility finding), not a failure of the reward."
+
+  waypoints:
+    order: 5
+    story_chapter: "Chip flies the route, waypoint by waypoint, and lands"
+    shared: false
+    # v3 (HUMAN DECISION 2026-11-23, after the 25M-step MLP + VecNormalize round: hudson-nodelay 7 %, every other cell 0 %):
+    # ONE stage from takeover to touchdown, a waypoint route the whole way (env WP_* / common/route.py: hudson = Sully's
+    # FDR track, runways = Dubins turn to the FAP + straight final), and only four kinds of reward:
+    #   1. waypoint capture bonus   2. progress along the route   3. terminal outcome   4. envelope safety (bank, overspeed, g)
+    # Everything else (survival, AoA margin, rates/sideslip, smoothness, flap chatter, glide band, glide/align/flare
+    # potentials, target_reached_terminal, FAP/touchdown progress) is OFF. A passed waypoint is never revisited.
+    terminals: {W_T: 10.0, W_Q: 2.5}         # 3. terminal outcome: score x 10 (success = 10, + up to 2.5 for touchdown quality), x tau, only for a controlled ending
+    active_weights:
+      uncontrolled_ending_penalty: -10.0     # 3. >= every positive non-terminal term an episode can collect (waypoint_capture 4 + route_progress 2 = 6), so collecting the route and then crashing never pays
+      bank_limit: -1.0                       # 4. envelope (time-scaled dead-zone penalties, cost 0 inside the envelope)
+      overspeed: -1.0
+      load_factor: -1.0
+      waypoint_capture: 4.0                  # 1. total over the route if every waypoint is captured
+      route_progress: 2.0                    # 2. total from the start to the touchdown point
+    terms:
+      waypoint_capture:
+        type: event
+        unit: "fraction of the route's waypoints captured this step"
+        active_when: "True"
+        formula: "float(wp_captured_now) / max(wp_count - wp_skipped, 1)"
+        why: "Paid when a waypoint is passed within WP_CAPTURE_LATERAL_M (400 m) horizontally and WP_CAPTURE_ALT_FT (300 ft) of its height. A pass outside the tolerance pays nothing and the route moves on to the next waypoint anyway (human, 2026-11-23). Normalised by the waypoints still ahead at takeover (delay35 skips the ones the replay already flew past), so every cell can earn the same total."
+      route_progress:
+        type: progress
+        single_segment: true
+        unit: "closeness C = 1 - remaining route / remaining route at takeover"
+        active_when: "True"
+        segment: "0"
+        formula: "1.0 - route_remaining_m / route_start_remaining_m"
+        why: "Remaining route = 3D distance to the current waypoint + the route length after it. Non-cancelling w x (C_t - C_(t-1)), so the episode total depends only on where the flight ENDS (path-independent: no farming by circling or by skipping waypoints sideways, triangle inequality). A controlled success is settled to the full 1 - C0. Closed at the first contact."
+    advance_when:
+      final_stage: true
+      window: {episodes: 100, source: "training episodes, last 100"}
+      report_only_metrics: [success_rate, wp_captured_frac, wp_passed_frac, outcome_histogram, mean_td_sink_rate_fpm, mean_score, controlled_contact_rate, flight_time_s]
+      stop_when: "success_rate >= 0.80 (training window) AND all eval seeds evaluated, OR the per-cell budget (25M steps) is spent."
 
 # --------------------------------------------------------------------------------------------------------------------------
 variants:

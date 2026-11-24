@@ -108,6 +108,9 @@ FINE_CHANNELS = (                      # (raw obs name, low, high) mapped to [-1
     ("vertical_speed_fpm", -2000.0, 500.0),
     ("goal_distance_km", 0.0, 5.0),        # 2026-11-22: close-in copies of the cell's GOAL (same goal as the reward)
     ("goal_cross_track_m", -300.0, 300.0),
+    ("wp_distance_km", 0.0, 3.0),          # v3 waypoint route: close-in copies (current waypoint)
+    ("wp_height_err_ft", -500.0, 500.0),
+    ("wp_cross_track_m", -400.0, 400.0),
 )
 
 
@@ -302,7 +305,7 @@ def confirm_eval(stage_spec: dict, ev: list[dict]) -> tuple[bool, list]:
     return all(all(r["ok"] for r in d["rules"]) for d in detail), detail
 
 
-PLATEAU_STAGES = ("navigation", "touchdown")   # review A8/B7: dense metric (window return), after a minimum share of the cap
+PLATEAU_STAGES = ("navigation", "touchdown", "waypoints")   # review A8/B7: dense metric (window return), after a minimum share of the cap
 
 
 class StageCallback:
@@ -391,6 +394,16 @@ def summarise_diag(rows: list[dict]) -> dict:
         if v:
             out[f"{k}_{fn.__name__}"] = float(fn(v))
     return out
+
+
+def route_record(env) -> dict | None:
+    """v3 waypoint route of the env's last episode for the dashboard: [[lat, lon, height ft AGL], ...] + captured idx."""
+    r = getattr(env, "route", None)
+    if r is None:
+        return None
+    pts = [[*env.frame.to_latlon(float(x), float(y)), float(h)] for x, y, h in r.pts]
+    return {"route": pts, "route_captured": sorted(int(i) for i in getattr(r, "captured_idx", [])),
+            "route_skipped": int(r.skipped), "wp_passed": int(r.passed), "wp_captured": int(r.captured)}
 
 
 def save_model(model, venv, path: Path) -> None:
@@ -510,14 +523,18 @@ class Trainer:
             out.append({"seed": s, **{k: v for k, v in summ.items() if k != "terms"}})
             if keep_traces:
                 out[-1]["_trace"] = list(env.get_wrapper_attr("trace"))
+                out[-1]["_route"] = route_record(env.unwrapped)
             if record_dir is not None:
                 record_dir.mkdir(parents=True, exist_ok=True)
+                rr = route_record(env.unwrapped)
+                if rr:
+                    (record_dir / f"ep_{s}.route.json").write_text(json.dumps(rr), encoding="utf-8")
                 pd.DataFrame(env.get_wrapper_attr("trace")).to_parquet(record_dir / f"ep_{s}.parquet", index=False)
         env.get_wrapper_attr("set_record")(False)
         return out
 
     def _save_best_trajectory(self, ev: list[dict], traces: list, stage: str, timesteps: int, stage_steps: int,
-                              out_dirs: list[Path]) -> None:
+                              out_dirs: list[Path], routes: list | None = None) -> None:
         """Dashboard (2026-11-22): keep the highest-return eval flight of each stage, with its per-tick reward terms
         (r_<term> columns), in trajectories/best/<stage>.parquet + <stage>.json. Rewritten only when the return improves."""
         import pandas as pd
@@ -534,6 +551,8 @@ class Trainer:
         meta = {"stage": stage, "timesteps": timesteps, "stage_steps": stage_steps, "return": float(ret), "seed": e.get("seed"),
                 "outcome": e.get("outcome"), "reason": e.get("reason"), "length_s": e.get("length_s"),
                 "previous_best_return": None if not math.isfinite(best_ret) else float(best_ret), "updated": time.time()}
+        if routes and routes[i]:
+            meta.update(routes[i])              # v3: waypoint route of this flight (dashboard map)
         # review v2.3 B3: atomic (temp + os.replace) and never fatal -- a locked file must not end a 10 h run
         for d in out_dirs:
             try:
@@ -595,7 +614,8 @@ class Trainer:
             eps = list(window)
             ev = self.evaluate(model, variant, fairness, stage, keep_traces=True)
             traces = [e.pop("_trace", None) for e in ev]
-            self._save_best_trajectory(ev, traces, stage, int(model.num_timesteps), int(steps), out_dirs)
+            routes = [e.pop("_route", None) for e in ev]
+            self._save_best_trajectory(ev, traces, stage, int(model.num_timesteps), int(steps), out_dirs, routes)
             ok, crit = check_criteria(rules, eps)
             conf_ok, conf = confirm_eval(st_spec, ev)
             win = window_metrics(eps)

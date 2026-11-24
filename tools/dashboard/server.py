@@ -60,7 +60,7 @@ def attempts() -> list[dict]:
 ALLOWED_DIRS = ("runs/_archive", "scenario", "rl_utils/rewards", "rl_utils/envs", "rl_utils/configs", "story", "video_editor")
 ALLOWED_ROOT_FILES = ("Summary_episode_1.md",)
 ALLOWED_EXT = {".md", ".yaml", ".yml", ".txt", ".pdf", ".csv", ".json", ".py"}
-CELL_STAGES = ("navigation", "touchdown")
+CELL_STAGES = ("navigation", "touchdown", "waypoints")
 TRAJ_COLS = ["t_s", "phase", "lat_deg", "lon_deg", "x_east_m", "y_north_m", "alt_msl_ft", "alt_agl_ft",
              "airspeed_kcas", "groundspeed_kt", "vertical_speed_fpm", "pitch_deg", "roll_deg", "heading_true_deg",
              "aoa_deg", "nz_g", "flap_lever", "flap_pos_deg", "gear_pos", "alpha_prot_deg",
@@ -266,7 +266,7 @@ def state() -> dict:
     return _clean({"episode": EPISODE, "title": scen.get("title"), "now": time.time(), "runs": runs,
                    "attempt": "" if root == RUNS_LIVE else root.name, "attempts": attempts(),
                    "shared": shared, "cost": cost_total(), "train_config": cfg,
-                   "stage_order": [s for s in ("control", "energy", "navigation", "touchdown")]})
+                   "stage_order": [s for s in ("control", "energy", "navigation", "touchdown", "waypoints")]})
 
 
 # ----------------------------------------------------------------------------------------------------------------------

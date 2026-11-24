@@ -37,7 +37,13 @@ import yaml
 
 SPEC_PATH = Path(__file__).with_name("us1549_reward.yaml")
 TRAIN_CFG_PATH = Path(__file__).resolve().parents[1] / "configs" / "us1549_train.yaml"
-STAGES = ("control", "energy", "navigation", "touchdown")
+STAGES = ("control", "energy", "navigation", "touchdown", "waypoints")   # waypoints = v3 single stage (2026-11-23)
+# v3 (human decision 2026-11-23): stages with NO survival bonus. The survival-based invariants (I3: an airborne step is
+# never net negative; return strictly increasing with flight length; worst-case airborne flow >= 0) do not apply; they
+# are replaced by: I3v3  the uncontrolled-ending penalty exceeds every penalty an episode can accrue up to the env time
+# limit AND every positive non-terminal term (so crashing never escapes cost and collecting then crashing never pays);
+# I13 a success beats a controlled off-target ending of the same length that collected EVERY waypoint and all progress.
+SURVIVAL_FREE = ("waypoints",)
 OPS = {">=": lambda a, b: a >= b, "<=": lambda a, b: a <= b, ">": lambda a, b: a > b, "<": lambda a, b: a < b}
 
 
@@ -96,7 +102,7 @@ class RewardSpec:
             self.terms.append(dict(
                 id=tid, type=d["type"], w=float(w), expr=_Expr(d["formula"], d.get("let")),
                 active=_Expr(d.get("active_when", "True")), time_neutral=bool(d.get("time_neutral", False)),
-                segment=_Expr(d.get("segment", "0"))))
+                segment=_Expr(d.get("segment", "0")), single_segment=bool(d.get("single_segment", False))))
         vq = s["variants"][variant]["quality"]
         self.q_expr = _Expr(vq["q"], vq["let"])
         self.outcomes = {}
@@ -132,7 +138,9 @@ class RewardSpec:
         self.prog_gain = {tid: 0.0 for tid in self.prev_prog}
         self.prog_max = {}
         for t in self.terms:
-            if t["type"] == "progress":
+            if t["type"] == "progress" and t["single_segment"]:
+                self.prog_max[t["id"]] = 1.0 - self.prev_prog[t["id"]][0]      # v3 route_progress: C = 1 at the end
+            elif t["type"] == "progress":
                 c2 = float(t["expr"](dict(ns, aim_d3_m=self.P.close_seg2_start_m)))
                 self.prog_max[t["id"]] = (1.0 - self.prev_prog[t["id"]][0]) + (1.0 - c2)
         self.prog_settled = False
@@ -280,6 +288,8 @@ class EpisodeMetrics:
             "mean_energy_sink_fpm_t60_150": sink,
             "target_area_contact_rate": float(arrived),
             "success_rate": float(ri.get("outcome") == "success"),
+            "wp_captured_frac": (ri["wp_captured_total"] / max(ri["wp_count"] - ri["wp_skipped"], 1)) if "wp_count" in ri else None,
+            "wp_passed_frac": (ri["wp_passed_total"] / max(ri["wp_count"] - ri["wp_skipped"], 1)) if "wp_count" in ri else None,
             "length_s": float(ri["time_s"]),
         }
 
@@ -442,7 +452,14 @@ def _budget_checks(spec: dict) -> list[str]:
         aw = st["active_weights"]
         pen = sum(-w for k, w in aw.items() if defs[k]["type"] == "penalty")
         surv = aw.get("survival", 0.0)
-        if not surv >= pen - 1e-12:
+        if sn in SURVIVAL_FREE:
+            C = -aw.get("uncontrolled_ending_penalty", 0.0)
+            P_ = {k: v["value"] for k, v in spec["parameters"].items()}
+            pos = sum(w for k, w in aw.items() if defs[k]["type"] in ("event", "progress", "bonus", "potential") and w > 0)
+            if not C > pen * 450.0 / P_["T_nom_s"] and C > pos:
+                errs.append(f"{sn}: [I3v3] uncontrolled penalty {C} must exceed max envelope cost {pen * 450.0 / P_['T_nom_s']:.2f} "
+                            f"and the positive non-terminal total {pos}")
+        elif not surv >= pen - 1e-12:
             errs.append(f"{sn}: survival weight {surv} < sum of time-scaled penalty weights {pen} (airborne step could be negative)")
         pot = sum(abs(w) for k, w in aw.items() if defs[k]["type"] == "potential")
         pot += sum(abs(w) * float(defs[k].get("max_total_per_weight", 1.0)) for k, w in aw.items() if defs[k]["type"] == "progress")
@@ -453,7 +470,7 @@ def _budget_checks(spec: dict) -> list[str]:
         if pos_terms:
             errs.append(f"{sn}: positive terminal(s) {pos_terms} are not time_neutral")
     # shaping can never out-pay a success at equal flight time
-    for sn in ("navigation", "touchdown"):
+    for sn in ("navigation", "touchdown", "waypoints"):
         st = spec["stages"][sn]
         # v2.4: every potential and every per-time bonus except survival (paired with the penalties by I3; the
         # flight-length trade-off it creates is checked by I11), not a fixed list, so a newly enabled bonus is counted.
@@ -463,6 +480,7 @@ def _budget_checks(spec: dict) -> list[str]:
         gain += sum(abs(w) * cap for k, w in st["active_weights"].items() if defs[k]["type"] == "bonus" and k != "survival")
         gain += sum(abs(w) * float(defs[k].get("max_total_per_weight", 1.0)) for k, w in st["active_weights"].items()
                     if defs[k]["type"] == "progress")
+        gain += sum(w for k, w in st["active_weights"].items() if defs[k]["type"] == "event" and w > 0)   # v3 captures
         floor = st["terminals"]["W_T"] + st["active_weights"].get("target_reached_terminal", 0.0)
         if not gain < floor:
             errs.append(f"{sn}: max non-terminal gain {gain} >= min success terminal {floor}")
@@ -547,6 +565,8 @@ def _ladder_checks(spec: dict, tpl_by_variant: dict, verbose: bool) -> list[str]
     for vn, tpl in tpl_by_variant.items():
         for stage in STAGES:
             for kind in ("uncontrolled", "controlled_off_target", "success"):
+                if stage in SURVIVAL_FREE:
+                    continue                       # no survival flow by design: only the ordering below applies
                 if kind == "success" and stage in ("control",):
                     pass                           # still evaluated: stage 1 pays nothing for success, so it must be flat-or-up too
                 und, dis = zip(*[_ladder_return(spec, vn, stage, tpl, t, kind, gamma, K) for t in grid])
@@ -558,6 +578,11 @@ def _ladder_checks(spec: dict, tpl_by_variant: dict, verbose: bool) -> list[str]
                     print(f"   ladder {vn}/{stage:10s}/{kind:22s} disc: " + " ".join(f"{x:7.3f}" for x in dis))
             # an uncontrolled ending must be strictly worse than ANY controlled-off-target ending of the same length
             for t in grid:
+                if stage in SURVIVAL_FREE:     # I13: success beats a controlled off-target ending of the same length
+                    sc_ = _ladder_return(spec, vn, stage, tpl, t, "success", gamma, K)
+                    c_ = _ladder_return(spec, vn, stage, tpl, t, "controlled_off_target", gamma, K)
+                    if not (sc_[0] > c_[0] and sc_[1] > c_[1]):
+                        errs.append(f"[I13] {vn}/{stage}: success at t={t} not better than controlled off-target ({sc_} vs {c_})")
                 u = _ladder_return(spec, vn, stage, tpl, t, "uncontrolled", gamma, K)
                 c = _ladder_return(spec, vn, stage, tpl, t, "controlled_off_target", gamma, K)
                 if not (u[0] < c[0] and u[1] < c[1]):
@@ -588,6 +613,8 @@ def _cross_length_checks(spec: dict, tpl_by_variant: dict, verbose: bool) -> lis
                     o = _ladder_return(spec, vn, stage, tpl, cap, "controlled_off_target", gamma, K)
                     print(f"   cross {vn}/{stage:10s} success@{t:.0f}s {s_[1]:.3f} vs off-target@{cap:.0f}s {o[1]:.3f} (discounted)")
         for stage in STAGES:
+            if stage in SURVIVAL_FREE:
+                continue
             for kind in ("uncontrolled", "controlled_off_target"):
                 at_cap = _ladder_return(spec, vn, stage, tpl, cap, kind, gamma, K)
                 for T in (cap + 60.0, 450.0):
@@ -640,6 +667,8 @@ def _worst_case_flow_checks(spec: dict, tpl_by_variant: dict) -> list[str]:
     errs = []
     for vn, tpl in tpl_by_variant.items():
         for stage in STAGES:
+            if stage in SURVIVAL_FREE:
+                continue                           # no survival bonus by design (v3); I3v3 bounds the envelope cost
             rs = RewardSpec(vn, stage, spec=spec)
             rs.reset(_ideal_air_ri(tpl, 0.0))
             ri = _ideal_air_ri(tpl, 1.0)
