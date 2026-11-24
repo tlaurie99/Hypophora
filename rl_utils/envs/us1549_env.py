@@ -22,7 +22,7 @@ import numpy as np
 from gymnasium import spaces
 
 from .common.failure_injection import Apu, EngineOut, apply_failures, update_failures
-from .common.autopilot import Autopilot, AutopilotParams
+from .common.autopilot import Autopilot, AutopilotParams, FlareLaw, FlareParams
 from .common.fbw import NormalLawParams, SidestickNormalLaw
 from .common.geo import FT_TO_M, GeoFrame, RunwayGeom, bearing_deg, corridor_polygon, point_in_polygon, wrap180
 from .common.human_factors import ActionDelay, FdrReplay, HumanFactors, ObservationNoise
@@ -229,6 +229,8 @@ class Us1549Env(gym.Env):
         aircraft: str = "A320_us1549",
         control_mode: str = "autopilot",
         autopilot_params: AutopilotParams | None = None,
+        auto_flare: bool = True,
+        flare_params: FlareParams | None = None,
     ):
         super().__init__()
         self.variant_name = variant
@@ -244,6 +246,11 @@ class Us1549Env(gym.Env):
             raise ValueError(f"control_mode={control_mode!r}: expected one of {CONTROL_MODES}")
         self.control_mode = control_mode
         self.autopilot_params = autopilot_params        # None -> AutopilotParams() (tuned gains) at every reset
+        # branch pid-autoflare (human, 2026-11-24): below FlareParams.engage_ft the flare law owns the pitch setpoint
+        # (the agent's pitch action is ignored) and the bank command is held near wings-level; autopilot mode only
+        self.auto_flare = bool(auto_flare) and control_mode == "autopilot"
+        self.flare_params = flare_params
+        self.flare = FlareLaw(flare_params)
         self._pending_seed = seed
 
         self.scn, self.var, self.scn_dir = load_scenario(EPISODE, variant, scenario_root)
@@ -361,6 +368,7 @@ class Us1549Env(gym.Env):
         self.ap = Autopilot(self.sim, self.autopilot_params or AutopilotParams(
             gain_source="tuned" if self.control_mode == "autopilot" else "bm_design"))
         self.ap_cmd: tuple[float, float, float] | None = None
+        self.flare = FlareLaw(self.flare_params)
         self.route = None                        # built after the replay window (from the take-over pose)
 
         self.delay = ActionDelay(self.hf.reaction_delay_s, self.control_dt, np.zeros(N_ACTIONS))
@@ -654,7 +662,17 @@ class Us1549Env(gym.Env):
             if self.td is None and s["position/h-agl-ft"] < 120.0:
                 self._pre_contact = self._snapshot()
             if ap_cmd is not None and not self.fbw.ground_mode:
-                self.ap.update(ap_cmd[0], ap_cmd[1], ap_cmd[2], self.sim_dt)
+                theta_c, bank_lim, th_rate = ap_cmd[0], None, None
+                if self.auto_flare and self.td is None:
+                    h = s["position/h-sl-ft"] - self.ground_elev_ft
+                    hdot = s["velocities/h-dot-fps"]
+                    if self.flare.should_engage(h, hdot):
+                        self.flare.engage(h, hdot, s["attitude/theta-deg"], s.time_s)
+                    if self.flare.active:
+                        theta_c = self.flare.theta_cmd_deg(h, hdot, self.sim_dt)
+                        bank_lim, th_rate = self.flare.p.bank_limit_deg, self.flare.p.theta_rate_dps
+                self.ap.update(theta_c, ap_cmd[1], ap_cmd[2], self.sim_dt, bank_limit_deg=bank_lim,
+                               theta_rate_dps=th_rate)
             else:
                 self.fbw.apply(stick_pitch, stick_roll, self.sim_dt, spoilers=self.on_ground,
                                heading_err_deg=hdg_err, xtrack_m=xtrack, brake=brake)
@@ -723,6 +741,7 @@ class Us1549Env(gym.Env):
             ap_course_cmd_deg=self.ap.cmd["chi_c_deg"], ap_course_err_deg=self.ap.cmd.get("course_err_deg", 0.0),
             ap_phi_ff_deg=self.ap.cmd["phi_ff_deg"], ap_phi_cmd_deg=self.ap.cmd["phi_c_deg"],
             ap_alpha_limited=float(self.ap.alpha_limited),
+            flare_active=float(self.flare.active),
         )
         return d
 

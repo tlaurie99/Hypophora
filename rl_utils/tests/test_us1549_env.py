@@ -237,3 +237,44 @@ def test_runway_landing_succeeds_in_crosswind():
                     outcomes.append((oi["outcome"], oi.get("overrun_kind")))
             assert any(o == "success" for o, _ in outcomes), (variant, wind, outcomes)
             assert not any(k == "side" for _, k in outcomes), (variant, wind, outcomes)
+
+
+def test_flare_law_engage_height_and_direction():
+    """Branch pid-autoflare: engage ~lead_s before the surface (bounded 150-250 ft); sinking faster than the
+    exponential profile commands more nose-up, never more than 3 deg nose-down from the entry attitude."""
+    from rl_utils.envs.common.autopilot import FlareLaw, FlareParams
+    f = FlareLaw(FlareParams())
+    assert f.engage_height_ft(-5.0) == 150.0 and f.engage_height_ft(-60.0) == 250.0
+    assert abs(f.engage_height_ft(-25.0) - 200.0) < 1e-9
+    assert not f.should_engage(220.0, -25.0) and f.should_engage(195.0, -25.0)
+    f.engage(195.0, -25.0, 2.0, 0.0)
+    assert f.active and 2.0 <= f.tau <= 6.0 and not f.should_engage(10.0, -25.0)
+    th_fast = f.theta_cmd_deg(60.0, -30.0, 0.0)
+    f.ie = 0.0
+    th_slow = f.theta_cmd_deg(60.0, -2.0, 0.0)
+    assert th_fast > 2.0 > th_slow >= 2.0 - 3.0
+
+
+def test_auto_flare_softens_touchdown_and_is_autopilot_only():
+    import numpy as np
+    from rl_utils.envs.us1549_env import Env
+
+    def approach(s):
+        vref = 205.0 if s["alt_agl_ft"] > 800.0 else 140.0
+        th = s["pitch_deg"] + 0.15 * (s["airspeed_kcas"] - vref)
+        fl = 1.0 if (s["alt_agl_ft"] < 800.0 and s["flap_lever"] < 2) else 0.0
+        return np.array([np.clip(th / 15.0, -1, 1), 0.0, fl, 0.0], dtype=np.float32)
+
+    sink = {}
+    for auto in (False, True):
+        e = Env("hudson", "delay35", seed=0, eval_mode=True, control_mode="autopilot", auto_flare=auto)
+        e.reset(seed=1000, options={"eval_mode": True})
+        while e.outcome is None:
+            e.step(approach(e._state_dict()))
+        sink[auto] = e.td["sink_rate_fpm"]
+        assert e.flare.active == auto
+        if auto:
+            assert abs(e.td["roll_deg"]) <= 5.0 and e._state_dict()["flare_active"] == 1.0
+        e.close()
+    assert sink[True] < 800.0 < sink[False], sink
+    assert Env("hudson", "nodelay", seed=0, eval_mode=True, control_mode="sidestick").auto_flare is False

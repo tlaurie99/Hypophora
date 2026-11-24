@@ -310,8 +310,11 @@ class Autopilot:
 
     # ------------------------------------------------------------------------------------------------
     def update(self, theta_c_deg: float, chi_c_deg: float, phi_ff_deg: float, dt: float,
-               phi_c_override_deg: float | None = None) -> None:
-        """One tick. `phi_c_override_deg` (tuner) commands bank directly, bypassing the course loop and the phi slew."""
+               phi_c_override_deg: float | None = None, bank_limit_deg: float | None = None,
+               theta_rate_dps: float | None = None) -> None:
+        """One tick. `phi_c_override_deg` (tuner) commands bank directly, bypassing the course loop and the phi slew.
+        `bank_limit_deg` (auto-flare) tightens the bank-command limit, e.g. wings nearly level near the surface.
+        `theta_rate_dps` (auto-flare) replaces the pitch-setpoint rate limit for this tick."""
         s, p = self.sim, self.p
         g = self.design_gains()
         theta, phi = s["attitude/theta-rad"], s["attitude/phi-rad"]
@@ -325,7 +328,7 @@ class Autopilot:
         chi_err = wrap_pi(chi_c_deg * RAD - chi)
         if phi_c_override_deg is None:
             phi_c = self.course_from_roll.update(chi_err, chi_dot, g["course_kp"], g["course_ki"], g["course_kd"], dt)
-            bl = p.bank_limit_deg * RAD
+            bl = (p.bank_limit_deg if bank_limit_deg is None else min(p.bank_limit_deg, bank_limit_deg)) * RAD
             phi_c = self.phi_slew.update(_sat(phi_c + phi_ff_deg * RAD, -bl, bl), dt)
         else:
             phi_c = phi_c_override_deg * RAD
@@ -338,6 +341,7 @@ class Autopilot:
             th_max = theta - s["aero/alpha-rad"] + self.alpha_max_deg(s["fcs/flap-pos-deg"]) * RAD
             if th_c > th_max:
                 th_c, self.alpha_limited = th_max, True
+        self.theta_slew.rate = (p.theta_rate_limit_dps if theta_rate_dps is None else theta_rate_dps) * RAD
         th_c = self.theta_slew.update(th_c, dt)
         de = self.pitch_from_elevator.update(th_c - theta, q, g["pitch_kp"], g["pitch_ki"], g["pitch_kd"], dt)
 
@@ -353,3 +357,64 @@ class Autopilot:
         self.cmd = dict(theta_c_deg=theta_c_deg, chi_c_deg=chi_c_deg % 360.0, phi_ff_deg=phi_ff_deg,
                         phi_c_deg=phi_c * DEG, theta_c_eff_deg=th_c * DEG, course_err_deg=chi_err * DEG,
                         delta_a_rad=da, delta_e_rad=de)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Automatic flare (branch pid-autoflare, human decision 2026-11-24: "make the flares automatic so the agent doesn't
+# have to learn it, at a certain altitude")
+# ----------------------------------------------------------------------------------------------------------------------
+@dataclass
+class FlareParams:
+    # [A] tuned 2026-11-24 over 18 scripted approaches (3 variants x 2 fairness x 150/f0, 140/f2, 130/f3): lead 8 s,
+    # 150-250 ft -> 18/18 controlled contacts, 17/18 <= 800 fpm, median 510 fpm (lead 4 s / 40 ft: 14/18, 12/18, 659).
+    # Agrees with the pid-autopilot Monte Carlo (tools/sully_autopilot_mc.py): a flare from 150 ft works, from 100 ft
+    # the alpha protection caps the pitch and it hits the water at ~1,800 fpm.
+    lead_s: float = 8.0             # engage when the time to the surface at the present sink is <= lead_s ...
+    engage_min_ft: float = 150.0    # ... but never below 150 ft or above 250 ft radio height
+    engage_max_ft: float = 250.0
+    theta_rate_dps: float = 6.0     # [A] pitch-setpoint rate in the flare (cruise loops: 3 deg/s)
+    td_sink_fps: float = 2.0        # [A] sink the exponential aims for AT the surface (120 fpm): touch down, don't float
+    tau_min_s: float = 2.0          # [A] time constant bounds (tau is set at engagement from the entry sink)
+    tau_max_s: float = 30.0         # wide enough that a gentle entry sink never asks for MORE sink (continuous start)
+    kp_deg_per_fps: float = 0.6     # [A] pitch-attitude correction per ft/s of sink-rate error
+    ki_deg_per_ft: float = 0.15     # [A] integral (deg per ft of accumulated sink error)
+    theta_max_deg: float = 15.0     # = AP_PITCH_RANGE_DEG; the autopilot's alpha limiter still applies on top
+    theta_drop_max_deg: float = 3.0 # never commands more than 3 deg nose-down from the entry attitude
+    bank_limit_deg: float = 3.0     # [A] wings nearly level in the flare (success gate: |roll| <= 5 deg at contact)
+
+
+class FlareLaw:
+    """Exponential flare: commanded climb rate hdot_c = -h / tau - td_sink, so the sink rate decays with height and
+    reaches td_sink at the surface. tau = h_entry / (entry sink - td_sink), bounded, so the law starts continuous.
+    Output: pitch-attitude setpoint for Autopilot.update (theta_entry + PI on the sink-rate error)."""
+
+    def __init__(self, p: FlareParams | None = None):
+        self.p = p or FlareParams()
+        self.active = False
+        self.theta0 = self.tau = self.ie = 0.0
+        self.t_engage: float | None = None
+
+    def reset(self) -> None:
+        self.active = False
+        self.theta0 = self.tau = self.ie = 0.0
+        self.t_engage = None
+
+    def engage_height_ft(self, hdot_fps: float) -> float:
+        p = self.p
+        return min(max(max(-hdot_fps, 0.0) * p.lead_s, p.engage_min_ft), p.engage_max_ft)
+
+    def should_engage(self, h_ft: float, hdot_fps: float) -> bool:
+        return (not self.active) and h_ft <= self.engage_height_ft(hdot_fps)
+
+    def engage(self, h_ft: float, hdot_fps: float, theta_deg: float, t_s: float) -> None:
+        p = self.p
+        self.active, self.theta0, self.ie, self.t_engage = True, float(theta_deg), 0.0, float(t_s)
+        self.tau = float(min(max(max(h_ft, 1.0) / max(-hdot_fps - p.td_sink_fps, 1.0), p.tau_min_s), p.tau_max_s))
+
+    def theta_cmd_deg(self, h_ft: float, hdot_fps: float, dt: float) -> float:
+        p = self.p
+        hdot_c = -max(h_ft, 0.0) / self.tau - p.td_sink_fps
+        err = hdot_c - hdot_fps                          # > 0: sinking faster than wanted -> more nose-up
+        self.ie = min(max(self.ie + err * dt, -40.0), 40.0)
+        th = self.theta0 + p.kp_deg_per_fps * err + p.ki_deg_per_ft * self.ie
+        return float(min(max(th, self.theta0 - p.theta_drop_max_deg), p.theta_max_deg))
