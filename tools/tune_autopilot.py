@@ -19,6 +19,11 @@ point until it passes ("back off by 2-4x for margin", other answers in the same 
 is reported as tracking quality (> 5 % of the step is flagged), not used for back-off: lowering every gain only makes
 it worse; it is the I trade-off of step 6 (pitch: the speed change after a pitch step keeps moving the trim).
 
+Honest limits (review B6): the course loop (and roll at FULL 130 kt) never oscillates under P alone inside its linear
+range, so there P is the linear-range cap (OUT_LIM / step size) and depends on the chosen step; only D comes from the
+"until the oscillation is gone" rule. Tuning and validation use small steps; large setpoint changes (90 deg course,
+10 deg pitch) are covered by rl_utils/tests/test_autopilot.py and limited by the setpoint slew rates.
+
 "Disturbance" = a setpoint step (pitch -2 deg, bank +3 deg, course +3 deg; small so the response stays linear; pitch
 nose-down so a slow-flight step never runs into the alpha limiter) from a glide that was settled and trimmed for 6 s on
 the B&M design gains. A loop with ki = 0 keeps the settled trim in its integrator. Without I the pitch response drifts
@@ -56,18 +61,24 @@ TUNE_CONDITIONS = [
     dict(name="conf2_145kt", cas_kt=145.0, flap_lever=2),
     dict(name="full_130kt", cas_kt=130.0, flap_lever=4, gear_down=True),
 ]
-BETWEEN_CONDITIONS = [              # validation only: between the tuned points
+BETWEEN_CONDITIONS = [              # validation only: between the tuned points, and off the speed/flap pairing
     dict(name="clean_230kt", cas_kt=230.0, flap_lever=0),
     dict(name="clean_180kt", cas_kt=180.0, flap_lever=0),
     dict(name="conf1_185kt", cas_kt=185.0, flap_lever=1),
     dict(name="conf3_140kt", cas_kt=140.0, flap_lever=3),
+    dict(name="clean_160kt", cas_kt=160.0, flap_lever=0),     # review A5: clean at low qbar (gets the CONF 1 gains)
+    dict(name="conf1_215kt", cas_kt=215.0, flap_lever=1),     # review A5: flaps at high qbar (gets clean gains)
 ]
 CASCADE = ("pitch", "roll", "course")
 STEP = dict(pitch=-2.0, roll=3.0, course=3.0)        # deg (small: the loop must stay linear while it is tuned)
 # Loop output limits (rad): elevator TE-up stop, aileron (smaller side), course-loop bank command. P is capped where the
 # step alone would drive the output to its limit -- beyond that the loop is bang-bang, not linear, and never oscillates.
-OUT_LIM = dict(pitch=0.45, roll=0.30, course=math.radians(30.0))
-WINDOW = dict(pitch=15.0, roll=10.0, course=60.0)    # s after the step (x1.5 for step 6 and validation)
+OUT_LIM = dict(pitch=0.45, roll=0.30, course=math.radians(35.0))   # = AutopilotParams limits
+WINDOW = dict(pitch=15.0, roll=10.0, course=60.0)    # s after the step (steps 2-5)
+# step 6 and validation (review B4): long enough that a slow overshoot-and-return finishes inside the window instead of
+# being booked as "steady error" (at FULL 130 kt the pitch overshoot came back only after ~45 s)
+LONG_WINDOW = dict(pitch=60.0, roll=20.0, course=90.0)
+MIN_TRACK = 0.5              # review B2: the response must reach and end at >= 50 % of the step (else: not tracking)
 SETTLE_S = 6.0
 ALT_FT = 9000.0
 
@@ -95,8 +106,14 @@ class Result:
     ss_err: float = 1.0
 
     @property
+    def rose(self) -> bool:
+        """It actually tracks: peak and end value both >= MIN_TRACK of the step, same sign (review B2: a flat or
+        wrong-way response has zero bounce and zero overshoot and used to count as 'damped')."""
+        return len(self.f) > 0 and float(np.max(self.f)) >= MIN_TRACK and self.final >= MIN_TRACK
+
+    @property
     def gone(self) -> bool:
-        return not (self.unstable or self.sustained or self.chatter) and self.bounce <= GONE_BOUNCE
+        return not (self.unstable or self.sustained or self.chatter) and self.bounce <= GONE_BOUNCE and self.rose
 
     def brief(self) -> str:
         tag = "UNSTABLE" if self.unstable else "CHATTER" if self.chatter else "OSC" if self.sustained else "ok"
@@ -295,7 +312,7 @@ def tune_loop(b: Bench, loop: str, cond: dict, base: dict, say) -> dict:
         P, D = P2, D2
         history.append((P, D))
     say(f"  [{cond['name']}] {loop}: step 6, raise I until the setpoint is reached without overshoot")
-    w = 1.5 * WINDOW[loop]
+    w = LONG_WINDOW[loop]
     r0 = R(P, D, 0.0, w)
     say(f"    I=0  {r0.brief()}")
     I = 0.0
@@ -323,10 +340,11 @@ def validate(b: Bench, schedule: list, loops, conds, say) -> list:
     rows = []
     for loop in loops:
         for c in conds:
-            r = b.run(loop, {"schedule": schedule}, c, 1.5 * WINDOW[loop])
-            # back-off is the MARGIN step: it is decided by stability/damping only. Steady error is tracking quality
-            # (the I trade-off of step 6) and is reported, not "fixed" by lowering every gain.
-            ok = (not (r.unstable or r.sustained or r.chatter) and r.bounce <= VALID_BOUNCE
+            r = b.run(loop, {"schedule": schedule}, c, LONG_WINDOW[loop])
+            # back-off is the MARGIN step: it is decided by stability/damping. A small steady error is tracking quality
+            # (the I trade-off of step 6) and is reported, not "fixed" by lowering every gain -- but a loop that does
+            # not track at all (or goes the wrong way) fails outright (r.rose).
+            ok = (not (r.unstable or r.sustained or r.chatter) and r.rose and r.bounce <= VALID_BOUNCE
                   and os_back(r) <= VALID_OVERSHOOT)
             rows.append(dict(loop=loop, cond=c["name"], ok=bool(ok), tracking_ok=bool(r.ss_err <= VALID_SS_ERR),
                              steady_err_deg=float(r.ss_err * abs(STEP[loop])), bounce=float(r.bounce), overshoot=float(os_back(r)),
@@ -348,7 +366,8 @@ def write_csv(rows: list, path: Path) -> None:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--check", action="store_true", help="only validate the schedule in the yaml")
+    ap.add_argument("--check", action="store_true", help="only validate the schedule in the yaml (exit 1 on any FAIL)")
+    ap.add_argument("--csv", default=None, help="--check: also write the step responses to this CSV path")
     args = ap.parse_args()
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     lines: list[str] = []
@@ -362,8 +381,12 @@ def main():
     all_conds = TUNE_CONDITIONS + BETWEEN_CONDITIONS
     if args.check:
         sched = yaml.safe_load(GAINS_FILE.read_text())["gains"]["schedule"]
-        write_csv(validate(b, sched, CASCADE, all_conds, say), REPORT_DIR / "step_responses_check.csv")
-        return
+        rows = validate(b, sched, CASCADE, all_conds, say)
+        if args.csv:
+            write_csv(rows, Path(args.csv))
+        n_fail = sum(not r["ok"] for r in rows)
+        say(f"{len(rows) - n_fail}/{len(rows)} passed")
+        sys.exit(1 if n_fail else 0)
 
     schedule, per_cond = [], {}
     for c in TUNE_CONDITIONS:
@@ -400,7 +423,7 @@ def main():
         method="per condition, cascade pitch->roll->course: robotics.stackexchange.com/q/167 accepted answer (P to steady "
                "oscillation, D until gone, repeat until D cannot stop it, I to the setpoint without overshoot); gains "
                "interpolated linearly in qbar; x0.8 back-off per loop until every validation condition passes",
-        criteria=dict(step_deg=STEP, window_s=WINDOW, gone_bounce=GONE_BOUNCE, setpoint_tol=SETPOINT_TOL,
+        criteria=dict(step_deg=STEP, window_s=WINDOW, long_window_s=LONG_WINDOW, min_track=MIN_TRACK, gone_bounce=GONE_BOUNCE, setpoint_tol=SETPOINT_TOL,
                       i_overshoot=I_OVERSHOOT, valid_bounce=VALID_BOUNCE, valid_overshoot=VALID_OVERSHOOT,
                       valid_ss_err=VALID_SS_ERR),
         backoff=backoff,

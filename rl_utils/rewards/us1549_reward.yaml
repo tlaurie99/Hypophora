@@ -157,7 +157,7 @@ inputs:   # every key used below, from info["reward_inputs"] (rl_utils/envs/us15
   on_ground: "bool"
   alpha_prot_deg: "deg, env FBW threshold (flap dependent)"
   alpha_max_deg: "deg, env FBW maximum alpha (flap dependent)"
-  action_delta: "[d_pitch, d_roll, d_flap(, d_roll_ff)] change of the commanded action since the last step, each in -2..2. Branch pid-autopilot: d_pitch = pitch SETPOINT change, d_roll = course SETPOINT change"
+  action_delta: "[d_pitch, d_course, d_flap, d_roll_ff] change of the commanded action since the last step, each in -2..2 (pid-autopilot: setpoint changes; always 4 wide)"
   target_distance_m: "m, to the cell's GOAL threshold (hudson: Sully's aim point, lga: 13, teb: 19; human decision 2026-11-22; was the nearest threshold)"
   target_heading_err_deg: "deg, target heading minus own heading"
   target_cross_track_m: "m, lateral offset from the target's centreline"
@@ -325,7 +325,7 @@ core:   # reusable across episodes; active in EVERY stage; weights below are the
       type: penalty
       unit: "0..1"
       active_when: "not on_ground"
-      formula: "clip((action_delta[0] ** 2 + action_delta[1] ** 2) / P.smooth_scale, 0.0, 1.0)"
+      formula: "clip((action_delta[0] ** 2 + action_delta[1] ** 2 + action_delta[3] ** 2) / P.smooth_scale, 0.0, 1.0)"   # [3] roll ff (pid-autopilot, review B8)
       weight: -0.5
       why: "Stops bang-bang stick chatter, which would otherwise be a way to game the rate/AoA terms against the FBW. Also a human-plausibility proxy."
     flap_chatter:

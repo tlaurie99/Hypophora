@@ -107,21 +107,112 @@ def test_roll_feedforward_and_alpha_limiter():
     _, _, _, _, info = env.step(a)
     s = info["state"]
     assert s["ap_phi_ff_deg"] == pytest.approx(AP_ROLL_FF_RANGE_DEG)
-    assert s["ap_course_cmd_deg"] == pytest.approx(env.route.leg_heading_deg(), abs=1e-6)
+    assert s["ap_course_cmd_deg"] == pytest.approx(env.route.course_ref_deg(*env._xy()), abs=2.0)   # moved 0.1 s
 
 
-@pytest.mark.parametrize("variant", ["hudson", "lga"])
+@pytest.mark.parametrize("variant", ["hudson", "teb"])
 def test_handover_after_replay_is_bumpless(variant):
+    """Review B9: hold the take-over pitch for 3 s; the elevator must not jump (well under the 3 deg/step servo rate
+    limit) and pitch must stay near the take-over value the whole time, not just after one step."""
     env = Env(variant, "delay35", seed=0, eval_mode=True)
     _, info = env.reset()
     s0 = info["state"]
-    th0 = np.clip(s0["pitch_deg"] / AP_PITCH_RANGE_DEG, -1, 1)
-    a = np.array([th0, 0.0, 0.0, 0.0], dtype=np.float32)
+    a = np.array([np.clip(s0["pitch_deg"] / AP_PITCH_RANGE_DEG, -1, 1), 0.0, 0.0, 0.0], dtype=np.float32)
     _, _, _, _, info = env.step(a)
-    s1 = info["state"]
-    assert abs(s1["elevator_deg"] - s0["elevator_deg"]) < 3.0
-    assert abs(s1["roll_deg"] - s0["roll_deg"]) < 3.0
-    assert abs(s1["pitch_deg"] - s0["pitch_deg"]) < 1.0
+    assert abs(info["state"]["elevator_deg"] - s0["elevator_deg"]) < 1.0
+    for _ in range(29):
+        _, _, _, _, info = env.step(a)
+        assert abs(info["state"]["pitch_deg"] - s0["pitch_deg"]) < 1.5, info["state"]["t_s"]
+
+
+@pytest.mark.parametrize("variant", ["hudson", "lga", "teb"])
+def test_no_course_bias_after_handover(variant):
+    """Review A1/B1: the take-over bank (-28.5 deg after the delay35 replay) must not stay in the course integrator as a
+    permanent bank bias (it left a 2.8 deg steady course error on teb with course ki = 0). The integrator must stay 0
+    the whole flight; on teb (route straight by 40 s) the course error must then settle near 0. (hudson/lga are still
+    turning at 40 s: a P-only course loop lags a turning reference -- that is what the roll feed-forward is for.)"""
+    env = Env(variant, "delay35", seed=0, eval_mode=True)
+    _, info = env.reset()
+    assert abs(info["state"]["roll_deg"]) > 10.0                        # the scenario really hands over in a bank
+    assert env.ap.course_from_roll.integrator == 0.0
+    a = np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    errs = []
+    for _ in range(400):                                                 # 40 s, follow the route
+        _, _, te, tr, info = env.step(a)
+        errs.append(info["state"]["ap_course_err_deg"])
+        assert env.ap.course_from_roll.integrator == 0.0
+        if te or tr:
+            break
+    assert len(errs) > 300
+    if variant == "teb":
+        assert abs(np.mean(errs[-50:])) < 1.0, np.mean(errs[-50:])
+
+
+@pytest.mark.parametrize("variant,fairness", [("lga", "nodelay"), ("teb", "nodelay"), ("lga", "delay35"), ("teb", "delay35")])
+def test_course_reference_is_continuous_and_starts_near_the_track(variant, fairness):
+    """Review A2: the course reference (action 0) was the tangent AT the next waypoint: ~50 deg off the track at
+    take-over and jumping up to 36 deg every waypoint. Now it is the route direction at the aircraft's position."""
+    env = Env(variant, fairness, seed=0, eval_mode=True)
+    o, info = env.reset()
+    i = env.obs_names.index("ap_course_ref_err_deg")
+    assert abs(o[i]) < 25.0, o[i]
+    a = np.zeros(4, dtype=np.float32)
+    prev, jumps, n_wp = None, [], 0
+    for _ in range(600):
+        _, _, te, tr, info = env.step(a)
+        x, y = info["state"]["x_east_m"], info["state"]["y_north_m"]
+        ref = env.route.course_ref_deg(x, y)
+        if prev is not None:
+            jumps.append(abs((ref - prev + 180.0) % 360.0 - 180.0))
+        prev, n_wp = ref, info["reward_inputs"]["wp_passed_total"]
+        if te or tr:
+            break
+    assert n_wp >= 3                                                      # crossed several waypoints
+    assert max(jumps) < 3.0, max(jumps)                                   # per 0.1 s step
+
+
+def test_reaction_delay_starts_with_hold_not_zero_pitch():
+    """Review A4: the delay FIFO used to start with raw zeros = theta_c 0 deg for the first 0.3 s after take-over."""
+    env = Env("hudson", "delay35", seed=0, eval_mode=True)
+    _, info = env.reset()
+    th0 = info["state"]["pitch_deg"]
+    assert abs(th0) > 0.5                                                 # distinguishable from 0
+    env.step(np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32))          # agent asks for +15 deg; arrives after 0.3 s
+    assert env.ap_cmd[0] == pytest.approx(th0, abs=1e-3)
+
+
+def test_large_setpoint_steps_stay_in_the_envelope():
+    """Tuning/validation use small steps; the agent can command 90 deg course and +-15 deg pitch changes."""
+    env = Env("hudson", "nodelay", seed=0, eval_mode=True)
+    env.reset()
+    rows = _fly(env, 10.0, 90.0, 25.0)
+    assert max(r["nz_g"] for r in rows) < 2.0
+    assert max(abs(r["sideslip_deg"]) for r in rows) < 5.0
+    assert max(abs(r["roll_deg"]) for r in rows) <= AutopilotParams().bank_limit_deg + 3.0
+    assert max(r["aoa_deg"] - r["alpha_max_deg"] for r in rows) < 1.0
+    env.reset()
+    rows = _fly(env, -15.0, 0.0, 15.0)
+    assert max(abs(r["nz_g"] - 1.0) for r in rows) < 1.0
+
+
+def test_tuner_validation_passes_and_rejects_broken_gains():
+    """Review B2/B10: run the tuner's validation on the committed schedule (must pass, exit 0) and on broken schedules
+    (zero gains, wrong-sign roll) which used to PASS because a flat/wrong-way response has no bounce or overshoot."""
+    import importlib.util
+    spec_ = importlib.util.spec_from_file_location("tune_autopilot", ROOT / "tools" / "tune_autopilot.py")
+    tune = importlib.util.module_from_spec(spec_)
+    import sys
+    sys.modules["tune_autopilot"] = tune                                  # dataclasses need the module registered
+    spec_.loader.exec_module(tune)
+    sched = yaml.safe_load(GAINS_FILE.read_text())["gains"]["schedule"]
+    bench = tune.Bench()
+    conds = tune.TUNE_CONDITIONS[1:2]
+    rows = tune.validate(bench, sched, tune.CASCADE, conds, lambda m: None)
+    assert all(r["ok"] for r in rows), [(r["loop"], r["cond"]) for r in rows if not r["ok"]]
+    zero = [dict(r, **{k: 0.0 for k in r if k.endswith(("_kp", "_ki", "_kd"))}) for r in sched]
+    assert not any(r["ok"] for r in tune.validate(bench, zero, ["roll", "course"], conds, lambda m: None))
+    wrong = [dict(r, roll_kp=-abs(r["roll_kp"]) * 0.1, roll_kd=0.0) for r in sched]
+    assert not tune.validate(bench, wrong, ["roll"], conds, lambda m: None)[0]["ok"]
 
 
 def test_sidestick_mode_keeps_the_legacy_interface():

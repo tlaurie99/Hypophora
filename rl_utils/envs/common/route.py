@@ -224,6 +224,31 @@ class Route:
             d, L = self.tan[self.idx], 1.0
         return float(((x - a[0]) * d[1] - (y - a[1]) * d[0]) / L)
 
+    def course_ref_deg(self, x: float, y: float) -> float:
+        """Route direction at the aircraft's projected position on the current leg (autopilot course reference).
+
+        Interpolated along the leg from the tangent at its start (previous waypoint; on leg 0 the takeover -> first
+        waypoint direction) to the tangent at its end (the current waypoint), so it is continuous when a waypoint is
+        passed (review A2: the old reference, the tangent AT the next waypoint, jumped by up to 36 deg per waypoint
+        and pointed ~50 deg off the aircraft's track at takeover)."""
+        if self.done:
+            t = self.tan[-1]
+            return math.degrees(math.atan2(t[0], t[1])) % 360.0
+        a = self.pts[self.idx - 1, :2] if self.idx > 0 else self.start_xy
+        b = self.pts[self.idx, :2]
+        d = b - a
+        L2 = float(d @ d)
+        if self.idx > 0:
+            ta = self.tan[self.idx - 1]
+        else:
+            ta = d / math.sqrt(L2) if L2 > 1e-6 else self.tan[0]
+        tb = self.tan[self.idx]
+        s = 0.0 if L2 < 1e-6 else min(max(((x - a[0]) * d[0] + (y - a[1]) * d[1]) / L2, 0.0), 1.0)
+        v = (1.0 - s) * ta + s * tb
+        if float(v @ v) < 1e-12:
+            v = tb
+        return math.degrees(math.atan2(v[0], v[1])) % 360.0
+
     def leg_heading_deg(self) -> float:
         t = self.tan[min(self.idx, self.n - 1)]
         return math.degrees(math.atan2(t[0], t[1])) % 360.0

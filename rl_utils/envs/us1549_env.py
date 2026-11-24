@@ -118,10 +118,12 @@ CORE_OBS = (
     ("last_action_course", "-", -1.0, 1.0),
     ("last_action_flaps", "-", -1.0, 1.0),
     ("last_action_roll_ff", "-", -1.0, 1.0),
+    ("ap_course_ref_err_deg", "deg", -180.0, 180.0),   # autopilot course reference (route direction here) minus own track
 )
 # Action -> autopilot setpoints (branch pid-autopilot). [A] ranges:
 #   a[0] pitch:   theta_c = AP_PITCH_RANGE_DEG * a                         (-15 .. +15 deg pitch attitude)
-#   a[1] course:  chi_c   = route leg course + AP_COURSE_RANGE_DEG * a      (ground track; 0 = parallel to the leg)
+#   a[1] course:  chi_c   = route course here + AP_COURSE_RANGE_DEG * a    (ground track; 0 = follow the route direction;
+#                 route course = Route.course_ref_deg: tangent interpolated along the current leg, continuous)
 #   a[2] flaps:   lever rate (unchanged)
 #   a[3] roll ff: phi_ff  = AP_ROLL_FF_RANGE_DEG * a, added to the course loop's bank command
 # The course is relative to the current route leg so the setpoint has no 0/360 wrap and 0 is a sensible default.
@@ -359,6 +361,7 @@ class Us1549Env(gym.Env):
         self.ap = Autopilot(self.sim, self.autopilot_params or AutopilotParams(
             gain_source="tuned" if self.control_mode == "autopilot" else "bm_design"))
         self.ap_cmd: tuple[float, float, float] | None = None
+        self.route = None                        # built after the replay window (from the take-over pose)
 
         self.delay = ActionDelay(self.hf.reaction_delay_s, self.control_dt, np.zeros(N_ACTIONS))
         self.gear_cmd = 0.0
@@ -391,11 +394,15 @@ class Us1549Env(gym.Env):
                 self._update_history(force=False)
             self.agent_in_control = True
             self.phase = "agent"
-        # hand-over to the autopilot: bumpless (elevator integrator = the FBW's current elevator, course integrator =
-        # current bank so a zero course error keeps the present bank until the course loop takes over)
+        # hand-over to the autopilot, bumpless: elevator integrator + servo = the FBW's current elevator; the phi slew
+        # limiter starts at the current bank. The course integrator starts at 0 (review A1/B1: with course ki = 0 any
+        # preset value is a permanent bank bias). The reaction-delay FIFO starts as "hold what you have" (current
+        # pitch, current track), not theta_c = 0.
         self.ap.initialise(elevator_cmd_norm=-self.fbw.last_pitch_up)
-        self.ap.course_from_roll.reset(float(np.clip(self.sim["attitude/phi-rad"],
-                                                     self.ap.course_from_roll.lo, self.ap.course_from_roll.hi)))
+        if self.control_mode == "autopilot":
+            vn, ve = self.sim["velocities/v-north-fps"], self.sim["velocities/v-east-fps"]
+            hold = np.array([self.sim["attitude/theta-deg"], math.degrees(math.atan2(ve, vn)) % 360.0, 0.0, 0.0])
+            self.delay = ActionDelay(self.hf.reaction_delay_s, self.control_dt, hold)
 
         self._update_history(force=True)
         self.goal_phase = 0
@@ -413,13 +420,18 @@ class Us1549Env(gym.Env):
         if self.control_mode == "sidestick" and action.size == 3:
             action = np.append(action, np.float32(0.0))
         action = np.clip(action.reshape(N_ACTIONS), -1.0, 1.0)
-        applied = self.delay.push(action)
         self.prev_action, self.last_action = self.last_action, action
-        lever = self._flap_lever_from_action(float(applied[2]))
         if self.control_mode == "autopilot":
-            self.ap_cmd = self.setpoints_from_action(applied)
+            # review A4: the reaction-delay FIFO carries SETPOINTS fixed when the agent decided (route reference of
+            # that moment), not raw actions re-interpreted at apply time; it starts filled with "hold what you have"
+            th, chi, ff = self.setpoints_from_action(action)
+            applied = self.delay.push(np.array([th, chi, action[2], ff], dtype=np.float64))
+            lever = self._flap_lever_from_action(float(applied[2]))
+            self.ap_cmd = (float(applied[0]), float(applied[1]), float(applied[3]))
             self._advance(0.0, 0.0, lever, ap_cmd=self.ap_cmd)
         else:
+            applied = self.delay.push(action)
+            lever = self._flap_lever_from_action(float(applied[2]))
             self._advance(float(applied[0]), float(applied[1]), lever)
         self.step_count += 1
         self._update_history(force=False)
@@ -440,7 +452,8 @@ class Us1549Env(gym.Env):
     def setpoints_from_action(self, a) -> tuple[float, float, float]:
         """(theta_c_deg, chi_c_deg, phi_ff_deg) for the autopilot from a [-1, 1] action (see AP_* constants)."""
         theta_c = AP_PITCH_RANGE_DEG * float(a[0])
-        chi_c = (self.route.leg_heading_deg() + AP_COURSE_RANGE_DEG * float(a[1])) % 360.0
+        x, y = self._xy()
+        chi_c = (self.route.course_ref_deg(x, y) + AP_COURSE_RANGE_DEG * float(a[1])) % 360.0
         phi_ff = AP_ROLL_FF_RANGE_DEG * float(a[3])
         return theta_c, chi_c, phi_ff
 
@@ -1011,6 +1024,8 @@ class Us1549Env(gym.Env):
             alpha_prot_margin_deg=st["alpha_prot_deg"] - st["aoa_deg"], on_ground=float(self.on_ground),
             last_action_pitch=float(a[0]), last_action_course=float(a[1]), last_action_flaps=float(a[2]),
             last_action_roll_ff=float(a[3]),
+            ap_course_ref_err_deg=(wrap180(self.route.course_ref_deg(st["x_east_m"], st["y_north_m"]) - st["track_deg"])
+                                   if getattr(self, "route", None) is not None else 0.0),
         )
         self._last_state = st
         return core
@@ -1082,7 +1097,7 @@ class Us1549Env(gym.Env):
             apu_state=self.apu.state, ditching_switch=self.ditching_switch,
             action=[float(v) for v in self.last_action],
             action_delta=[float(a - b) for a, b in zip(self.last_action, self.prev_action)],
-            action_saturated=bool(np.any(np.abs(self.last_action[:2]) > 0.98)),
+            action_saturated=bool(np.any(np.abs(self.last_action[[0, 1, 3]]) > 0.98)),   # review B8: incl. roll ff
             # energy / navigation
             best_glide_kcas_ref=BEST_GLIDE_KCAS_REF, glide_ratio_ref=GLIDE_RATIO_REF,
             airspeed_minus_best_glide_kt=st["airspeed_kcas"] - BEST_GLIDE_KCAS_REF,

@@ -294,7 +294,7 @@ def test_observation_shows_three_waypoints_ahead():
     ri = info["reward_inputs"]
     assert ri["route_credit_m"] == 0.0 and ri["route_track_len_m"] > 5000.0 and ri["wp_miss_norm"] < 1.0
     for _ in range(50):
-        o, r, term, trunc, info = e.step(np.zeros(3, dtype=np.float32))
+        o, r, term, trunc, info = e.step(np.zeros(4, dtype=np.float32))
     assert info["reward_inputs"]["route_credit_m"] >= 0.0
     e.close()
 

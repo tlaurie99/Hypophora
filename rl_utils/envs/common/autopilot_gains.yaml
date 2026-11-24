@@ -1,5 +1,5 @@
 # Written by tools/tune_autopilot.py -- do not hand-edit; re-run the tool.
-generated: '2026-11-24T04:51:17'
+generated: '2026-11-24T05:18:02'
 tool: tools/tune_autopilot.py
 method: 'per condition, cascade pitch->roll->course: robotics.stackexchange.com/q/167 accepted answer (P to steady oscillation, D until gone,
   repeat until D cannot stop it, I to the setpoint without overshoot); gains interpolated linearly in qbar; x0.8 back-off per loop until every
@@ -7,6 +7,8 @@ method: 'per condition, cascade pitch->roll->course: robotics.stackexchange.com/
 criteria:
   step_deg: {pitch: -2.0, roll: 3.0, course: 3.0}
   window_s: {pitch: 15.0, roll: 10.0, course: 60.0}
+  long_window_s: {pitch: 60.0, roll: 20.0, course: 90.0}
+  min_track: 0.5
   gone_bounce: 0.02
   setpoint_tol: 0.02
   i_overshoot: 0.02
@@ -17,108 +19,107 @@ backoff: {pitch: 1.0, roll: 1.0, course: 1.0}
 all_passed: true
 gains:
   schedule:
-  - {condition: clean_250kt, roll_kp: 2.2055629894609927, roll_ki: 0.0, roll_kd: 0.8684131631876048, pitch_kp: -6.123973086757743, pitch_ki: -0.02069902903324117,
-    pitch_kd: -2.6605349159589275, course_kp: 9.999999999999998, course_ki: 0.0, course_kd: 0.09999999999999998, qbar_psf: 204.9657528029428,
-    vg_fps: 459.72468225977616}
-  - {condition: clean_205kt, roll_kp: 2.3700975335100796, roll_ki: 0.0, roll_kd: 0.9331966060246724, pitch_kp: -7.0629840309296545, pitch_ki: -0.42784040824544023,
-    pitch_kd: -3.7357811634588782, course_kp: 9.999999999999998, course_ki: 0.0, course_kd: 3.02875106592253, qbar_psf: 144.3343621451751, vg_fps: 384.3473550929846}
-  - {condition: conf1_160kt, roll_kp: 2.8610240890669596, roll_ki: 0.0, roll_kd: 1.4644407293371788, pitch_kp: -9.944064097134811, pitch_ki: -0.2741747358561587,
-    pitch_kd: -10.472694104019917, course_kp: 9.999999999999998, course_ki: 0.0, course_kd: 6.654166091831798, qbar_psf: 87.56019302330864, vg_fps: 298.9571317754782}
-  - {condition: conf2_145kt, roll_kp: 3.8920321510969584, roll_ki: 0.0, roll_kd: 1.9921714129345052, pitch_kp: -8.491141360246493, pitch_ki: -0.0,
-    pitch_kd: -5.378923025643071, course_kp: 9.999999999999998, course_ki: 0.0, course_kd: 8.650415919381338, qbar_psf: 67.61081702713975, vg_fps: 263.89397580068}
-  - {condition: full_130kt, roll_kp: 5.729577951308231, roll_ki: 0.0, roll_kd: 2.932735640315566, pitch_kp: -10.728836306352138, pitch_ki: -0.13464371347187093,
-    pitch_kd: -7.499125723121444, course_kp: 7.692307692307691, course_ki: 0.0, course_kd: 5.118589301409078, qbar_psf: 49.94923785770804, vg_fps: 226.5507132468214}
+  - {condition: clean_250kt, roll_kp: 2.205562724293015, roll_ki: 0.0, roll_kd: 0.8684130587809913, pitch_kp: -6.123971250954296, pitch_ki: -0.21950277460363027,
+    pitch_kd: -2.660534118401672, course_kp: 11.666666666666664, course_ki: 0.0, course_kd: 3.533542910242952, qbar_psf: 204.96577744534068, vg_fps: 459.72470555852}
+  - {condition: clean_205kt, roll_kp: 2.3700973540532204, roll_ki: 0.0, roll_kd: 0.9331965353657525, pitch_kp: -7.0629831060634745, pitch_ki: -0.4278403522216517,
+    pitch_kd: -3.7357806742750386, course_kp: 11.666666666666664, course_ki: 0.0, course_kd: 5.971687518310588, qbar_psf: 144.33437307375206,
+    vg_fps: 384.34736689777606}
+  - {condition: conf1_160kt, roll_kp: 2.8610238875680487, roll_ki: 0.0, roll_kd: 1.4644406261981626, pitch_kp: -8.034981851230024, pitch_ki: -0.4867191969316225,
+    pitch_kd: -4.766815253904902, course_kp: 11.666666666666664, course_ki: 0.0, course_kd: 10.092151905944895, qbar_psf: 87.5601991900812, vg_fps: 298.95714087689623}
+  - {condition: conf2_145kt, roll_kp: 3.8920319144384536, roll_ki: 0.0, roll_kd: 1.9921712917987369, pitch_kp: -8.491140716812462, pitch_ki: -0.0,
+    pitch_kd: -5.378922618043908, course_kp: 11.666666666666664, course_ki: 0.0, course_kd: 10.092151905944895, qbar_psf: 67.61082113827632, vg_fps: 263.8939833454759}
+  - {condition: full_130kt, roll_kp: 5.729577951308231, roll_ki: 0.0, roll_kd: 2.932735640315566, pitch_kp: -10.728835668233998, pitch_ki: -0.027894972737408395,
+    pitch_kd: -7.49912527709654, course_kp: 8.974358974358973, course_ki: 0.0, course_kd: 7.763193773803765, qbar_psf: 49.94924039491567, vg_fps: 226.550718728117}
 procedure_result:
 - condition: clean_250kt
   pitch:
-    kp: -6.123973086757743
-    kd: -2.6605349159589275
-    ki: -0.02069902903324117
+    kp: -6.123971250954296
+    kd: -2.660534118401672
+    ki: -0.21950277460363027
     history:
-    - [-1.0768583114446062, -0.7165594061721948]
-    - [-6.123973086757743, -2.6605349159589275]
+    - [-1.076857988631267, -0.7165591913668373]
+    - [-6.123971250954296, -2.660534118401672]
   roll:
-    kp: 2.2055629894609927
-    kd: 0.8684131631876048
+    kp: 2.205562724293015
+    kd: 0.8684130587809913
     ki: 0.0
     history:
-    - [2.2055629894609927, 0.8684131631876048]
+    - [2.205562724293015, 0.8684130587809913]
   course:
-    kp: 9.999999999999998
-    kd: 0.09999999999999998
+    kp: 11.666666666666664
+    kd: 3.533542910242952
     ki: 0.0
     history:
-    - [9.999999999999998, 0.09999999999999998]
+    - [11.666666666666664, 3.533542910242952]
 - condition: clean_205kt
   pitch:
-    kp: -7.0629840309296545
-    kd: -3.7357811634588782
-    ki: -0.42784040824544023
+    kp: -7.0629831060634745
+    kd: -3.7357806742750386
+    ki: -0.4278403522216517
     history:
-    - [-1.5120669800189153, -1.0061544827020379]
-    - [-7.0629840309296545, -3.7357811634588782]
+    - [-1.5120667820205052, -1.0061543509506072]
+    - [-7.0629831060634745, -3.7357806742750386]
   roll:
-    kp: 2.3700975335100796
-    kd: 0.9331966060246724
+    kp: 2.3700973540532204
+    kd: 0.9331965353657525
     ki: 0.0
     history:
-    - [2.3700975335100796, 0.9331966060246724]
+    - [2.3700973540532204, 0.9331965353657525]
   course:
-    kp: 9.999999999999998
-    kd: 3.02875106592253
+    kp: 11.666666666666664
+    kd: 5.971687518310588
     ki: 0.0
     history:
-    - [9.999999999999998, 3.02875106592253]
+    - [11.666666666666664, 5.971687518310588]
 - condition: conf1_160kt
   pitch:
-    kp: -9.944064097134811
-    kd: -10.472694104019917
-    ki: -0.2741747358561587
+    kp: -8.034981851230024
+    kd: -4.766815253904902
+    ki: -0.4867191969316225
     history:
-    - [-0.6755298650473012, -0.5843614298622704]
-    - [-5.981342479050757, -2.820601008912076]
-    - [-9.944064097134811, -10.472694104019917]
+    - [-0.675529801111602, -1.2838419398978438]
+    - [-8.034981851230024, -4.766815253904902]
   roll:
-    kp: 2.8610240890669596
-    kd: 1.4644407293371788
+    kp: 2.8610238875680487
+    kd: 1.4644406261981626
     ki: 0.0
     history:
-    - [2.8610240890669596, 1.4644407293371788]
+    - [2.8610238875680487, 1.4644406261981626]
   course:
-    kp: 9.999999999999998
-    kd: 6.654166091831798
+    kp: 11.666666666666664
+    kd: 10.092151905944895
     ki: 0.0
     history:
-    - [9.999999999999998, 6.654166091831798]
+    - [11.666666666666664, 10.092151905944895]
 - condition: conf2_145kt
   pitch:
-    kp: -8.491141360246493
-    kd: -5.378923025643071
+    kp: -8.491140716812462
+    kd: -5.378922618043908
     ki: -0.0
     history:
-    - [-1.288244290536504, -1.1143848918909096]
-    - [-8.491141360246493, -5.378923025643071]
+    - [-1.2882441929170934, -1.1143848074460594]
+    - [-8.491140716812462, -5.378922618043908]
   roll:
-    kp: 3.8920321510969584
-    kd: 1.9921714129345052
+    kp: 3.8920319144384536
+    kd: 1.9921712917987369
     ki: 0.0
     history:
-    - [3.8920321510969584, 1.9921714129345052]
+    - [3.8920319144384536, 1.9921712917987369]
   course:
-    kp: 9.999999999999998
-    kd: 8.650415919381338
+    kp: 11.666666666666664
+    kd: 10.092151905944895
     ki: 0.0
     history:
-    - [9.999999999999998, 8.650415919381338]
+    - [11.666666666666664, 10.092151905944895]
 - condition: full_130kt
   pitch:
-    kp: -10.728836306352138
-    kd: -7.499125723121444
-    ki: -0.13464371347187093
+    kp: -10.728835668233998
+    kd: -7.49912527709654
+    ki: -0.027894972737408395
     history:
-    - [-0.8174919309395922, -0.4184405451695646]
-    - [-2.889587551166366, -2.0197325893893616]
-    - [-10.728836306352138, -7.499125723121444]
+    - [-0.8174918823176898, -0.4184405202820096]
+    - [-2.889587379302598, -2.019732469261887]
+    - [-10.728835668233998, -7.49912527709654]
   roll:
     kp: 5.729577951308231
     kd: 2.932735640315566
@@ -126,63 +127,75 @@ procedure_result:
     history:
     - [5.729577951308231, 2.932735640315566]
   course:
-    kp: 7.692307692307691
-    kd: 5.118589301409078
+    kp: 8.974358974358973
+    kd: 7.763193773803765
     ki: 0.0
     history:
-    - [7.692307692307691, 5.118589301409078]
+    - [8.974358974358973, 7.763193773803765]
 validation:
-- {loop: pitch, cond: clean_250kt, ok: true, tracking_ok: true, steady_err_deg: 0.038735994634142124, bounce: 0.003293154272925049, overshoot: 0.0,
-  ss_err: 0.019367997317071062, unstable: false, sustained: false, chatter: false}
-- {loop: pitch, cond: clean_205kt, ok: true, tracking_ok: true, steady_err_deg: 0.09939282873095845, bounce: 0.0006168570799876547, overshoot: 0.014641585028235538,
-  ss_err: 0.049696414365479225, unstable: false, sustained: false, chatter: false}
-- {loop: pitch, cond: conf1_160kt, ok: true, tracking_ok: false, steady_err_deg: 0.14947709863149705, bounce: 0.008549273527706416, overshoot: 0.014603137766769692,
-  ss_err: 0.07473854931574853, unstable: false, sustained: false, chatter: false}
-- {loop: pitch, cond: conf2_145kt, ok: true, tracking_ok: true, steady_err_deg: 0.03274073688555701, bounce: 0.0, overshoot: 0.017946758534274743,
-  ss_err: 0.016370368442778505, unstable: false, sustained: false, chatter: false}
-- {loop: pitch, cond: full_130kt, ok: true, tracking_ok: false, steady_err_deg: 0.42747434408454676, bounce: 0.0, overshoot: 0.03752979529051137,
-  ss_err: 0.21373717204227338, unstable: false, sustained: false, chatter: false}
-- {loop: pitch, cond: clean_230kt, ok: true, tracking_ok: true, steady_err_deg: 0.06554806627524457, bounce: 0.003499099788808664, overshoot: 0.009520205433770634,
-  ss_err: 0.03277403313762228, unstable: false, sustained: false, chatter: false}
-- {loop: pitch, cond: clean_180kt, ok: true, tracking_ok: false, steady_err_deg: 0.2611600991108691, bounce: 0.007982208024519662, overshoot: 0.0014079540361697784,
-  ss_err: 0.13058004955543456, unstable: false, sustained: false, chatter: false}
-- {loop: pitch, cond: conf1_185kt, ok: true, tracking_ok: true, steady_err_deg: 0.0485345853871606, bounce: 0.0, overshoot: 0.015405666619305425,
-  ss_err: 0.0242672926935803, unstable: false, sustained: false, chatter: false}
-- {loop: pitch, cond: conf3_140kt, ok: true, tracking_ok: false, steady_err_deg: 0.14681488511320095, bounce: 0.0, overshoot: 0.009214069025923921,
-  ss_err: 0.07340744255660048, unstable: false, sustained: false, chatter: false}
-- {loop: roll, cond: clean_250kt, ok: true, tracking_ok: true, steady_err_deg: 0.009913904945753726, bounce: 1.9379681344578287e-05, overshoot: 0.0,
-  ss_err: 0.003304634981917909, unstable: false, sustained: false, chatter: false}
-- {loop: roll, cond: clean_205kt, ok: true, tracking_ok: true, steady_err_deg: 0.010836735341111514, bounce: 0.0034047542431635547, overshoot: 0.0,
-  ss_err: 0.003612245113703838, unstable: false, sustained: false, chatter: false}
-- {loop: roll, cond: conf1_160kt, ok: true, tracking_ok: true, steady_err_deg: 0.002734664542810905, bounce: 0.004438407552015078, overshoot: 0.0025672242524774624,
-  ss_err: 0.000911554847603635, unstable: false, sustained: false, chatter: false}
-- {loop: roll, cond: conf2_145kt, ok: true, tracking_ok: true, steady_err_deg: 0.002251394346827418, bounce: 0.004078395481070198, overshoot: 0.0031151489893155304,
-  ss_err: 0.0007504647822758059, unstable: false, sustained: false, chatter: false}
-- {loop: roll, cond: full_130kt, ok: true, tracking_ok: true, steady_err_deg: 0.0024093908962969923, bounce: 0.005760288300003456, overshoot: 0.004731186130187526,
-  ss_err: 0.0008031302987656641, unstable: false, sustained: false, chatter: false}
-- {loop: roll, cond: clean_230kt, ok: true, tracking_ok: true, steady_err_deg: 0.010524393347104088, bounce: 0.00079430693335795, overshoot: 0.0,
-  ss_err: 0.003508131115701363, unstable: false, sustained: false, chatter: false}
-- {loop: roll, cond: clean_180kt, ok: true, tracking_ok: true, steady_err_deg: 0.010804922383598203, bounce: 0.002882419374075962, overshoot: 0.0,
-  ss_err: 0.0036016407945327344, unstable: false, sustained: false, chatter: false}
-- {loop: roll, cond: conf1_185kt, ok: true, tracking_ok: true, steady_err_deg: 0.0028158718577987463, bounce: 0.002160531950653244, overshoot: 0.0007863116789539326,
-  ss_err: 0.0009386239525995821, unstable: false, sustained: false, chatter: false}
-- {loop: roll, cond: conf3_140kt, ok: true, tracking_ok: true, steady_err_deg: 0.0030514726793864355, bounce: 0.004206481365567012, overshoot: 0.003291396338029884,
-  ss_err: 0.0010171575597954785, unstable: false, sustained: false, chatter: false}
-- {loop: course, cond: clean_250kt, ok: true, tracking_ok: true, steady_err_deg: 0.008401878059274503, bounce: 0.016965334120452664, overshoot: 0.016892676038676724,
-  ss_err: 0.002800626019758168, unstable: false, sustained: false, chatter: false}
-- {loop: course, cond: clean_205kt, ok: true, tracking_ok: true, steady_err_deg: 0.008452373123968737, bounce: 0.0030761179510061976, overshoot: 0.0009311045282451857,
-  ss_err: 0.002817457707989579, unstable: false, sustained: false, chatter: false}
-- {loop: course, cond: conf1_160kt, ok: true, tracking_ok: true, steady_err_deg: 0.009339399486037347, bounce: 0.010138055204602207, overshoot: 0.000519331825836078,
-  ss_err: 0.003113133162012449, unstable: false, sustained: false, chatter: false}
-- {loop: course, cond: conf2_145kt, ok: true, tracking_ok: true, steady_err_deg: 0.009976128289348019, bounce: 0.0006247209939448634, overshoot: 7.576437583689533e-05,
-  ss_err: 0.0033253760964493395, unstable: false, sustained: false, chatter: false}
-- {loop: course, cond: full_130kt, ok: true, tracking_ok: true, steady_err_deg: 0.009745870570852633, bounce: 0.010270826345062174, overshoot: 0.004911018567884007,
-  ss_err: 0.0032486235236175443, unstable: false, sustained: false, chatter: false}
-- {loop: course, cond: clean_230kt, ok: true, tracking_ok: true, steady_err_deg: 0.008406956138614197, bounce: 0.007228080635343232, overshoot: 0.007293406083429321,
-  ss_err: 0.002802318712871399, unstable: false, sustained: false, chatter: false}
-- {loop: course, cond: clean_180kt, ok: true, tracking_ok: true, steady_err_deg: 0.008476571740718475, bounce: 0.006540773987633168, overshoot: 0.0010039119901203986,
-  ss_err: 0.002825523913572825, unstable: false, sustained: false, chatter: false}
-- {loop: course, cond: conf1_185kt, ok: true, tracking_ok: true, steady_err_deg: 0.009383481843204589, bounce: 0.0, overshoot: 8.406143958916701e-06,
-  ss_err: 0.003127827281068196, unstable: false, sustained: false, chatter: false}
-- {loop: course, cond: conf3_140kt, ok: true, tracking_ok: true, steady_err_deg: 0.00990798076733257, bounce: 0.0018530563177085897, overshoot: 0.0003888337938295905,
-  ss_err: 0.003302660255777523, unstable: false, sustained: false, chatter: false}
+- {loop: pitch, cond: clean_250kt, ok: true, tracking_ok: true, steady_err_deg: 0.038438178230993936, bounce: 0.0021354301156056702, overshoot: 0.016150070676702155,
+  ss_err: 0.019219089115496968, unstable: false, sustained: false, chatter: false}
+- {loop: pitch, cond: clean_205kt, ok: true, tracking_ok: false, steady_err_deg: 0.16010954687137202, bounce: 0.0008299213284548301, overshoot: 0.014763273573053404,
+  ss_err: 0.08005477343568601, unstable: false, sustained: false, chatter: false}
+- {loop: pitch, cond: conf1_160kt, ok: true, tracking_ok: false, steady_err_deg: 0.10421551475348378, bounce: 0.08971962757898921, overshoot: 0.013962975497517238,
+  ss_err: 0.05210775737674189, unstable: false, sustained: false, chatter: false}
+- {loop: pitch, cond: conf2_145kt, ok: true, tracking_ok: true, steady_err_deg: 0.020719452610098, bounce: 0.038784840104155706, overshoot: 0.034159140267672194,
+  ss_err: 0.010359726305049, unstable: false, sustained: false, chatter: false}
+- {loop: pitch, cond: full_130kt, ok: true, tracking_ok: false, steady_err_deg: 0.38836518011359544, bounce: 0.06545042164731188, overshoot: 0.06824211665113245,
+  ss_err: 0.19418259005679772, unstable: false, sustained: false, chatter: false}
+- {loop: pitch, cond: clean_230kt, ok: true, tracking_ok: false, steady_err_deg: 0.10051646187911745, bounce: 0.003481465981465901, overshoot: 0.018889097577261094,
+  ss_err: 0.05025823093955872, unstable: false, sustained: false, chatter: false}
+- {loop: pitch, cond: clean_180kt, ok: true, tracking_ok: false, steady_err_deg: 0.2217289813335248, bounce: 0.004542152995117288, overshoot: 0.005177702803879525,
+  ss_err: 0.1108644906667624, unstable: false, sustained: false, chatter: false}
+- {loop: pitch, cond: conf1_185kt, ok: true, tracking_ok: true, steady_err_deg: 0.003242480732687625, bounce: 0.02408223368188778, overshoot: 0.04211937349102701,
+  ss_err: 0.0016212403663438124, unstable: false, sustained: false, chatter: false}
+- {loop: pitch, cond: conf3_140kt, ok: true, tracking_ok: false, steady_err_deg: 0.1104618793862997, bounce: 0.020483223533750813, overshoot: 0.026449802995732297,
+  ss_err: 0.05523093969314985, unstable: false, sustained: false, chatter: false}
+- {loop: pitch, cond: clean_160kt, ok: true, tracking_ok: false, steady_err_deg: 0.2815009030935176, bounce: 0.01573722448202164, overshoot: 0.02051315278584065,
+  ss_err: 0.1407504515467588, unstable: false, sustained: false, chatter: false}
+- {loop: pitch, cond: conf1_215kt, ok: true, tracking_ok: true, steady_err_deg: 0.07879673455544367, bounce: 0.0, overshoot: 0.052446051191299636,
+  ss_err: 0.039398367277721835, unstable: false, sustained: false, chatter: false}
+- {loop: roll, cond: clean_250kt, ok: true, tracking_ok: true, steady_err_deg: 0.009944067627152275, bounce: 1.973520516386814e-05, overshoot: 0.0,
+  ss_err: 0.0033146892090507585, unstable: false, sustained: false, chatter: false}
+- {loop: roll, cond: clean_205kt, ok: true, tracking_ok: true, steady_err_deg: 0.010807772966164864, bounce: 0.0034047419723870487, overshoot: 0.0,
+  ss_err: 0.003602590988721621, unstable: false, sustained: false, chatter: false}
+- {loop: roll, cond: conf1_160kt, ok: true, tracking_ok: true, steady_err_deg: 0.002500973979730259, bounce: 0.004397881169764251, overshoot: 0.002527988614373644,
+  ss_err: 0.0008336579932434196, unstable: false, sustained: false, chatter: false}
+- {loop: roll, cond: conf2_145kt, ok: true, tracking_ok: true, steady_err_deg: 0.0021097270211716257, bounce: 0.0040752534872404225, overshoot: 0.0031623003861473986,
+  ss_err: 0.0007032423403905419, unstable: false, sustained: false, chatter: false}
+- {loop: roll, cond: full_130kt, ok: true, tracking_ok: true, steady_err_deg: 0.00212126312547678, bounce: 0.005752219471539726, overshoot: 0.004822481207939822,
+  ss_err: 0.00070708770849226, unstable: false, sustained: false, chatter: false}
+- {loop: roll, cond: clean_230kt, ok: true, tracking_ok: true, steady_err_deg: 0.0105222451093957, bounce: 0.000793848862560261, overshoot: 0.0,
+  ss_err: 0.0035074150364652334, unstable: false, sustained: false, chatter: false}
+- {loop: roll, cond: clean_180kt, ok: true, tracking_ok: true, steady_err_deg: 0.01078532211288874, bounce: 0.0028596867108498475, overshoot: 0.0,
+  ss_err: 0.0035951073709629133, unstable: false, sustained: false, chatter: false}
+- {loop: roll, cond: conf1_185kt, ok: true, tracking_ok: true, steady_err_deg: 0.0027755595963288027, bounce: 0.002162408459543852, overshoot: 0.0007871821163847326,
+  ss_err: 0.0009251865321096009, unstable: false, sustained: false, chatter: false}
+- {loop: roll, cond: conf3_140kt, ok: true, tracking_ok: true, steady_err_deg: 0.0027402264026745726, bounce: 0.004212090341681357, overshoot: 0.0033943165613172788,
+  ss_err: 0.0009134088008915242, unstable: false, sustained: false, chatter: false}
+- {loop: roll, cond: clean_160kt, ok: true, tracking_ok: true, steady_err_deg: 0.010398963125850313, bounce: 0.004056399520164344, overshoot: 0.0,
+  ss_err: 0.0034663210419501045, unstable: false, sustained: false, chatter: false}
+- {loop: roll, cond: conf1_215kt, ok: true, tracking_ok: true, steady_err_deg: 0.002933446386020777, bounce: 0.003311236278358387, overshoot: 0.0017932392513253514,
+  ss_err: 0.0009778154620069257, unstable: false, sustained: false, chatter: false}
+- {loop: course, cond: clean_250kt, ok: true, tracking_ok: true, steady_err_deg: 0.008822202334721752, bounce: 0.000545147913174378, overshoot: 0.0005188264125239872,
+  ss_err: 0.002940734111573917, unstable: false, sustained: false, chatter: false}
+- {loop: course, cond: clean_205kt, ok: true, tracking_ok: true, steady_err_deg: 0.008831082681534985, bounce: 0.00579605990545719, overshoot: 0.00200588928979073,
+  ss_err: 0.0029436942271783284, unstable: false, sustained: false, chatter: false}
+- {loop: course, cond: conf1_160kt, ok: true, tracking_ok: true, steady_err_deg: 0.009739079909933723, bounce: 0.012976737453862882, overshoot: 7.84035460172916e-05,
+  ss_err: 0.0032463599699779078, unstable: false, sustained: false, chatter: false}
+- {loop: course, cond: conf2_145kt, ok: true, tracking_ok: true, steady_err_deg: 0.009518578215407025, bounce: 0.013112342956852967, overshoot: 0.001749028990220447,
+  ss_err: 0.003172859405135675, unstable: false, sustained: false, chatter: false}
+- {loop: course, cond: full_130kt, ok: true, tracking_ok: true, steady_err_deg: 0.010285874766282843, bounce: 0.0070414594365053405, overshoot: 0.003296141319272028,
+  ss_err: 0.003428624922094281, unstable: false, sustained: false, chatter: false}
+- {loop: course, cond: clean_230kt, ok: true, tracking_ok: true, steady_err_deg: 0.008817859029692787, bounce: 0.0005294981104310317, overshoot: 4.7887440785654434e-05,
+  ss_err: 0.002939286343230929, unstable: false, sustained: false, chatter: false}
+- {loop: course, cond: clean_180kt, ok: true, tracking_ok: true, steady_err_deg: 0.00884039292464145, bounce: 0.009974531579920986, overshoot: 0.0024191705887848247,
+  ss_err: 0.0029467976415471497, unstable: false, sustained: false, chatter: false}
+- {loop: course, cond: conf1_185kt, ok: true, tracking_ok: true, steady_err_deg: 0.00979420522084773, bounce: 1.5458930269335046e-06, overshoot: 1.282810000668988e-06,
+  ss_err: 0.0032647350736159098, unstable: false, sustained: false, chatter: false}
+- {loop: course, cond: conf3_140kt, ok: true, tracking_ok: true, steady_err_deg: 0.009812013117313167, bounce: 0.006462365477336701, overshoot: 0.0011636536528731867,
+  ss_err: 0.003270671039104389, unstable: false, sustained: false, chatter: false}
+- {loop: course, cond: clean_160kt, ok: true, tracking_ok: true, steady_err_deg: 0.008837193542063915, bounce: 0.027613301980968112, overshoot: 0.017519046052891563,
+  ss_err: 0.0029457311806879716, unstable: false, sustained: false, chatter: false}
+- {loop: course, cond: conf1_215kt, ok: true, tracking_ok: true, steady_err_deg: 0.009870501030921464, bounce: 9.985885756069734e-07, overshoot: 8.156819617521904e-07,
+  ss_err: 0.0032901670103071545, unstable: false, sustained: false, chatter: false}

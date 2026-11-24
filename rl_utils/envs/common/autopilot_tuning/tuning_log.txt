@@ -71,14 +71,23 @@
     P=8.784 D=5.845  ok       bounce=  8.2% os=  0.0% final= 0.99 ss_err=  0.9%
     P=8.784 D=7.599  ok       bounce=  4.7% os=  0.0% final= 0.99 ss_err=  0.8%
     P=8.784 D=9.878  ok       bounce=  3.4% os=  0.0% final= 0.99 ss_err=  0.8%
-    P=8.784 D=12.84  CHATTER  bounce=  2.9% os= 24.8% final= 1.03 ss_err=  2.8%
+    P=8.784 D=12.84  UNSTABLE bounce=  2.9% os= 24.7% final= 1.00 ss_err=  0.1%
     D cannot stop the oscillation at P=8.784: step 5, keep P=6.124 D=2.661
   [clean_250kt] pitch: step 6, raise I until the setpoint is reached without overshoot
-    I=0  ok       bounce=  0.3% os=  0.0% final= 0.98 ss_err=  2.3%
-    I=0.01225  ok       bounce=  0.3% os=  0.0% final= 0.98 ss_err=  2.1%
-    I=0.01592  ok       bounce=  0.3% os=  0.0% final= 0.98 ss_err=  2.0%
-    I=0.0207  ok       bounce=  0.3% os=  0.0% final= 0.98 ss_err=  2.0%
-  [clean_250kt] pitch: kp=-6.124 kd=-2.661 ki=-0.0207
+    I=0  ok       bounce=  0.3% os=  0.0% final= 0.95 ss_err=  5.5%
+    I=0.01225  ok       bounce=  0.3% os=  0.0% final= 0.95 ss_err=  5.1%
+    I=0.01592  ok       bounce=  0.3% os=  0.0% final= 0.95 ss_err=  4.9%
+    I=0.0207  ok       bounce=  0.3% os=  0.0% final= 0.95 ss_err=  4.8%
+    I=0.02691  ok       bounce=  0.3% os=  0.0% final= 0.95 ss_err=  4.6%
+    I=0.03498  ok       bounce=  0.3% os=  0.0% final= 0.96 ss_err=  4.4%
+    I=0.04548  ok       bounce=  0.3% os=  0.0% final= 0.96 ss_err=  4.1%
+    I=0.05912  ok       bounce=  0.3% os=  0.0% final= 0.96 ss_err=  3.8%
+    I=0.07685  ok       bounce=  0.3% os=  0.1% final= 0.97 ss_err=  3.5%
+    I=0.09991  ok       bounce=  0.3% os=  0.4% final= 0.97 ss_err=  3.1%
+    I=0.1299  ok       bounce=  0.3% os=  0.7% final= 0.97 ss_err=  2.7%
+    I=0.1688  ok       bounce=  0.2% os=  1.1% final= 0.98 ss_err=  2.3%
+    I=0.2195  ok       bounce=  0.2% os=  1.6% final= 0.98 ss_err=  1.9%
+  [clean_250kt] pitch: kp=-6.124 kd=-2.661 ki=-0.2195
   [clean_250kt] roll: steps 1-2, gains 0, raise P until steady oscillation
     P=0.004866 D=0  ok       bounce=  0.0% os=  0.0% final= 0.11 ss_err= 89.1%
     P=0.006326 D=0  ok       bounce=  0.0% os=  0.0% final= 0.14 ss_err= 85.9%
@@ -137,12 +146,12 @@
   [clean_250kt] course: steps 1-2, gains 0, raise P until steady oscillation
     P=0.07716 D=0  ok       bounce=  0.0% os=  0.0% final= 0.34 ss_err= 66.2%
     P=0.1003 D=0  ok       bounce=  0.0% os=  0.0% final= 0.40 ss_err= 60.3%
-    P=0.1304 D=0  ok       bounce=  0.0% os=  0.0% final= 0.47 ss_err= 53.4%
+    P=0.1304 D=0  ok       bounce=  0.0% os=  0.0% final= 0.47 ss_err= 53.3%
     P=0.1695 D=0  ok       bounce=  0.0% os=  0.0% final= 0.55 ss_err= 45.4%
-    P=0.2204 D=0  ok       bounce=  0.0% os=  0.0% final= 0.63 ss_err= 36.8%
-    P=0.2865 D=0  ok       bounce=  0.0% os=  0.0% final= 0.72 ss_err= 27.8%
+    P=0.2204 D=0  ok       bounce=  0.0% os=  0.0% final= 0.63 ss_err= 36.7%
+    P=0.2865 D=0  ok       bounce=  0.0% os=  0.0% final= 0.72 ss_err= 27.7%
     P=0.3724 D=0  ok       bounce=  0.0% os=  0.0% final= 0.81 ss_err= 19.0%
-    P=0.4842 D=0  ok       bounce=  0.0% os=  0.0% final= 0.89 ss_err= 11.3%
+    P=0.4842 D=0  ok       bounce=  0.0% os=  0.0% final= 0.89 ss_err= 11.2%
     P=0.6294 D=0  ok       bounce=  0.0% os=  0.0% final= 0.95 ss_err=  5.2%
     P=0.8182 D=0  ok       bounce=  0.0% os=  0.0% final= 0.99 ss_err=  1.2%
     P=1.064 D=0  ok       bounce=  0.0% os=  1.3% final= 1.01 ss_err=  0.8%
@@ -154,13 +163,27 @@
     P=5.134 D=0  ok       bounce=  0.0% os=  0.5% final= 1.01 ss_err=  0.5%
     P=6.675 D=0  ok       bounce=  0.0% os=  0.4% final= 1.00 ss_err=  0.4%
     P=8.677 D=0  ok       bounce=  0.0% os=  0.3% final= 1.00 ss_err=  0.3%
-    no steady oscillation up to the linear-range cap: P = cap = 10
-  [clean_250kt] course: step 3, raise D until the oscillation is gone (P=10)
-    P=10 D=0.1  ok       bounce=  2.0% os=  2.2% final= 1.00 ss_err=  0.3%
+    P=11.28 D=0  ok       bounce= 13.7% os= 13.6% final= 1.00 ss_err=  0.2%
+    no steady oscillation up to the linear-range cap: P = cap = 11.67
+  [clean_250kt] course: step 3, raise D until the oscillation is gone (P=11.67)
+    P=11.67 D=0.1167  ok       bounce= 16.5% os= 16.3% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.1517  ok       bounce= 16.3% os= 16.1% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.1972  ok       bounce= 16.2% os= 16.1% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.2563  ok       bounce= 15.8% os= 15.7% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.3332  ok       bounce= 15.3% os= 15.2% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.4332  ok       bounce= 14.6% os= 14.5% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.5631  ok       bounce= 13.9% os= 14.0% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.7321  ok       bounce= 12.8% os= 12.9% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.9517  ok       bounce= 11.6% os= 11.8% final= 1.00 ss_err=  0.2%
+    P=11.67 D=1.237  ok       bounce= 10.1% os= 10.3% final= 1.00 ss_err=  0.2%
+    P=11.67 D=1.608  ok       bounce=  8.1% os=  8.3% final= 1.00 ss_err=  0.2%
+    P=11.67 D=2.091  ok       bounce=  5.9% os=  6.2% final= 1.00 ss_err=  0.3%
+    P=11.67 D=2.718  ok       bounce=  3.0% os=  3.2% final= 1.00 ss_err=  0.3%
+    P=11.67 D=3.534  ok       bounce=  0.2% os=  0.5% final= 1.00 ss_err=  0.3%
   [clean_250kt] course: step 6, raise I until the setpoint is reached without overshoot
-    I=0  ok       bounce=  2.0% os=  2.2% final= 1.00 ss_err=  0.3%
-    already at the setpoint with I=0 (ok       bounce=  2.0% os=  2.2% final= 1.00 ss_err=  0.3%): I = 0
-  [clean_250kt] course: kp=10 kd=0.1 ki=0
+    I=0  ok       bounce=  0.2% os=  0.5% final= 1.00 ss_err=  0.3%
+    already at the setpoint with I=0 (ok       bounce=  0.2% os=  0.5% final= 1.00 ss_err=  0.3%): I = 0
+  [clean_250kt] course: kp=11.67 kd=3.534 ki=0
 == tuning at clean_205kt
   B&M start: roll_kp=0.3455, roll_ki=0, roll_kd=0.04626, pitch_kp=-1.828, pitch_ki=-0.914, pitch_kd=-1.552, course_kp=3.225, course_ki=0.2688, course_kd=0, qbar_psf=144.3, vg_fps=384.3
   [clean_205kt] pitch: steps 1-2, gains 0, raise P until steady oscillation
@@ -232,25 +255,25 @@
     P=10.3 D=8.208  ok       bounce=  9.4% os=  0.0% final= 0.96 ss_err=  4.1%
     P=10.3 D=10.67  ok       bounce=  5.7% os=  0.0% final= 0.96 ss_err=  4.0%
     P=10.3 D=13.87  ok       bounce=  4.3% os=  0.0% final= 0.96 ss_err=  3.9%
-    P=10.3 D=18.03  CHATTER  bounce=  4.6% os=  9.2% final= 0.96 ss_err=  4.3%
+    P=10.3 D=18.03  CHATTER  bounce=  4.7% os= 14.6% final= 0.97 ss_err=  3.4%
     D cannot stop the oscillation at P=10.3: step 5, keep P=7.063 D=3.736
   [clean_205kt] pitch: step 6, raise I until the setpoint is reached without overshoot
-    I=0  ok       bounce=  0.2% os=  0.0% final= 0.91 ss_err=  9.4%
-    I=0.01413  ok       bounce=  0.2% os=  0.0% final= 0.91 ss_err=  9.1%
-    I=0.01836  ok       bounce=  0.2% os=  0.0% final= 0.91 ss_err=  9.0%
-    I=0.02387  ok       bounce=  0.2% os=  0.0% final= 0.91 ss_err=  8.9%
-    I=0.03103  ok       bounce=  0.2% os=  0.0% final= 0.91 ss_err=  8.8%
-    I=0.04035  ok       bounce=  0.2% os=  0.0% final= 0.91 ss_err=  8.6%
-    I=0.05245  ok       bounce=  0.2% os=  0.0% final= 0.92 ss_err=  8.4%
-    I=0.06818  ok       bounce=  0.1% os=  0.0% final= 0.92 ss_err=  8.1%
-    I=0.08864  ok       bounce=  0.1% os=  0.0% final= 0.92 ss_err=  7.7%
-    I=0.1152  ok       bounce=  0.1% os=  0.0% final= 0.93 ss_err=  7.3%
-    I=0.1498  ok       bounce=  0.1% os=  0.0% final= 0.93 ss_err=  6.8%
-    I=0.1947  ok       bounce=  0.1% os=  0.0% final= 0.94 ss_err=  6.2%
-    I=0.2532  ok       bounce=  0.1% os=  0.0% final= 0.94 ss_err=  5.6%
-    I=0.3291  ok       bounce=  0.1% os=  0.7% final= 0.95 ss_err=  5.0%
-    I=0.4278  ok       bounce=  0.1% os=  1.5% final= 0.96 ss_err=  4.3%
-    I=0.5562  ok       bounce=  0.0% os=  2.4% final= 0.96 ss_err=  3.8%
+    I=0  ok       bounce=  0.2% os=  0.0% final= 0.78 ss_err= 21.7%
+    I=0.01413  ok       bounce=  0.2% os=  0.0% final= 0.80 ss_err= 20.3%
+    I=0.01836  ok       bounce=  0.2% os=  0.0% final= 0.80 ss_err= 20.0%
+    I=0.02387  ok       bounce=  0.2% os=  0.0% final= 0.81 ss_err= 19.5%
+    I=0.03103  ok       bounce=  0.2% os=  0.0% final= 0.81 ss_err= 18.9%
+    I=0.04035  ok       bounce=  0.2% os=  0.0% final= 0.82 ss_err= 18.2%
+    I=0.05245  ok       bounce=  0.2% os=  0.0% final= 0.83 ss_err= 17.3%
+    I=0.06818  ok       bounce=  0.2% os=  0.0% final= 0.84 ss_err= 16.2%
+    I=0.08864  ok       bounce=  0.2% os=  0.0% final= 0.85 ss_err= 14.9%
+    I=0.1152  ok       bounce=  0.2% os=  0.0% final= 0.87 ss_err= 13.4%
+    I=0.1498  ok       bounce=  0.2% os=  0.0% final= 0.88 ss_err= 11.8%
+    I=0.1947  ok       bounce=  0.2% os=  0.0% final= 0.90 ss_err= 10.1%
+    I=0.2532  ok       bounce=  0.1% os=  0.0% final= 0.92 ss_err=  8.4%
+    I=0.3291  ok       bounce=  0.1% os=  0.7% final= 0.93 ss_err=  6.7%
+    I=0.4278  ok       bounce=  0.1% os=  1.5% final= 0.95 ss_err=  5.2%
+    I=0.5562  ok       bounce=  0.1% os=  2.4% final= 0.96 ss_err=  4.0%
   [clean_205kt] pitch: kp=-7.063 kd=-3.736 ki=-0.4278
   [clean_205kt] roll: steps 1-2, gains 0, raise P until steady oscillation
     P=0.006911 D=0  ok       bounce=  0.0% os=  0.0% final= 0.13 ss_err= 87.1%
@@ -327,26 +350,28 @@
     P=5.58 D=0  ok       bounce=  0.0% os=  0.4% final= 1.00 ss_err=  0.4%
     P=7.254 D=0  ok       bounce=  0.0% os=  0.3% final= 1.00 ss_err=  0.3%
     P=9.431 D=0  ok       bounce= 10.5% os= 10.4% final= 1.00 ss_err=  0.3%
-    no steady oscillation up to the linear-range cap: P = cap = 10
-  [clean_205kt] course: step 3, raise D until the oscillation is gone (P=10)
-    P=10 D=0.1  ok       bounce= 16.5% os= 15.9% final= 1.00 ss_err=  0.2%
-    P=10 D=0.13  ok       bounce= 16.2% os= 15.7% final= 1.00 ss_err=  0.2%
-    P=10 D=0.169  ok       bounce= 16.1% os= 15.6% final= 1.00 ss_err=  0.2%
-    P=10 D=0.2197  ok       bounce= 15.7% os= 15.2% final= 1.00 ss_err=  0.2%
-    P=10 D=0.2856  ok       bounce= 15.1% os= 14.7% final= 1.00 ss_err=  0.3%
-    P=10 D=0.3713  ok       bounce= 14.4% os= 14.1% final= 1.00 ss_err=  0.3%
-    P=10 D=0.4827  ok       bounce= 13.7% os= 13.5% final= 1.00 ss_err=  0.3%
-    P=10 D=0.6275  ok       bounce= 12.6% os= 12.5% final= 1.00 ss_err=  0.3%
-    P=10 D=0.8157  ok       bounce= 11.3% os= 11.3% final= 1.00 ss_err=  0.3%
-    P=10 D=1.06  ok       bounce=  9.7% os=  9.8% final= 1.00 ss_err=  0.3%
-    P=10 D=1.379  ok       bounce=  7.7% os=  7.9% final= 1.00 ss_err=  0.3%
-    P=10 D=1.792  ok       bounce=  5.3% os=  5.6% final= 1.00 ss_err=  0.3%
-    P=10 D=2.33  ok       bounce=  2.7% os=  2.9% final= 1.00 ss_err=  0.3%
-    P=10 D=3.029  ok       bounce=  0.2% os=  0.3% final= 1.00 ss_err=  0.3%
+    no steady oscillation up to the linear-range cap: P = cap = 11.67
+  [clean_205kt] course: step 3, raise D until the oscillation is gone (P=11.67)
+    P=11.67 D=0.1167  ok       bounce= 35.3% os= 32.6% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.1517  ok       bounce= 34.9% os= 32.3% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.1972  ok       bounce= 34.4% os= 31.9% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.2563  ok       bounce= 33.8% os= 31.4% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.3332  ok       bounce= 33.4% os= 31.1% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.4332  ok       bounce= 32.5% os= 30.4% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.5631  ok       bounce= 31.2% os= 29.3% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.7321  ok       bounce= 30.0% os= 28.4% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.9517  ok       bounce= 28.4% os= 27.1% final= 1.00 ss_err=  0.2%
+    P=11.67 D=1.237  ok       bounce= 26.2% os= 25.2% final= 1.00 ss_err=  0.2%
+    P=11.67 D=1.608  ok       bounce= 23.4% os= 22.8% final= 1.00 ss_err=  0.2%
+    P=11.67 D=2.091  ok       bounce= 19.7% os= 19.6% final= 1.00 ss_err=  0.2%
+    P=11.67 D=2.718  ok       bounce= 15.8% os= 16.0% final= 1.00 ss_err=  0.3%
+    P=11.67 D=3.534  ok       bounce= 11.6% os= 11.9% final= 1.00 ss_err=  0.3%
+    P=11.67 D=4.594  ok       bounce=  6.2% os=  6.5% final= 1.00 ss_err=  0.3%
+    P=11.67 D=5.972  ok       bounce=  0.4% os=  0.3% final= 1.00 ss_err=  0.3%
   [clean_205kt] course: step 6, raise I until the setpoint is reached without overshoot
-    I=0  ok       bounce=  0.2% os=  0.3% final= 1.00 ss_err=  0.3%
-    already at the setpoint with I=0 (ok       bounce=  0.2% os=  0.3% final= 1.00 ss_err=  0.3%): I = 0
-  [clean_205kt] course: kp=10 kd=3.029 ki=0
+    I=0  ok       bounce=  0.4% os=  0.3% final= 1.00 ss_err=  0.3%
+    already at the setpoint with I=0 (ok       bounce=  0.4% os=  0.3% final= 1.00 ss_err=  0.3%): I = 0
+  [clean_205kt] course: kp=11.67 kd=5.972 ki=0
 == tuning at conf1_160kt
   B&M start: roll_kp=0.5696, roll_ki=0, roll_kd=0.2079, pitch_kp=-3.878, pitch_ki=-1.939, pitch_kd=-2.607, course_kp=2.509, course_ki=0.2091, course_kd=0, qbar_psf=87.56, vg_fps=299
   [conf1_160kt] pitch: steps 1-2, gains 0, raise P until steady oscillation
@@ -376,64 +401,58 @@
     P=0.6755 D=0.05511  ok       bounce= 39.9% os=  3.5% final= 0.43 ss_err= 57.0%
     P=0.6755 D=0.07164  ok       bounce= 37.7% os=  2.4% final= 0.43 ss_err= 57.0%
     P=0.6755 D=0.09313  ok       bounce= 35.1% os=  1.1% final= 0.43 ss_err= 56.9%
-    P=0.6755 D=0.1211  ok       bounce= 32.0% os=  0.0% final= 0.43 ss_err= 56.7%
+    P=0.6755 D=0.1211  ok       bounce= 32.0% os=  0.0% final= 0.43 ss_err= 56.8%
     P=0.6755 D=0.1574  ok       bounce= 28.2% os=  0.0% final= 0.43 ss_err= 56.5%
     P=0.6755 D=0.2046  ok       bounce= 23.8% os=  0.0% final= 0.44 ss_err= 56.2%
     P=0.6755 D=0.266  ok       bounce= 18.7% os=  0.0% final= 0.44 ss_err= 55.7%
     P=0.6755 D=0.3458  ok       bounce= 13.2% os=  0.0% final= 0.45 ss_err= 55.1%
     P=0.6755 D=0.4495  ok       bounce=  7.5% os=  0.0% final= 0.46 ss_err= 54.4%
     P=0.6755 D=0.5844  ok       bounce=  1.9% os=  0.0% final= 0.47 ss_err= 53.5%
-  [conf1_160kt] pitch: step 4 #1, raise P from 0.6755 until it oscillates again (D=0.5844)
-    P=0.8782 D=0.5844  ok       bounce=  6.7% os=  0.0% final= 0.52 ss_err= 48.3%
-    P=1.142 D=0.5844  ok       bounce= 13.3% os=  0.0% final= 0.57 ss_err= 42.8%
-    P=1.484 D=0.5844  ok       bounce= 21.9% os=  0.0% final= 0.63 ss_err= 37.2%
-    P=1.929 D=0.5844  ok       bounce= 33.0% os=  8.8% final= 0.68 ss_err= 31.7%
-    P=2.508 D=0.5844  ok       bounce= 46.4% os= 18.5% final= 0.74 ss_err= 26.4%
-    P=3.261 D=0.5844  ok       bounce= 62.2% os= 28.7% final= 0.78 ss_err= 21.7%
-    P=4.239 D=0.5844  ok       bounce= 80.5% os= 39.2% final= 0.82 ss_err= 17.7%
-    P=5.511 D=0.5844  ok       bounce=100.4% os= 49.5% final= 0.86 ss_err= 13.9%
-    P=7.164 D=0.5844  UNSTABLE bounce=  0.0% os=  0.0% final= 0.00 ss_err=100.0%
-      bisect P=6.283  OSC      bounce=121.1% os= 60.3% final= 0.87 ss_err= 13.1%
-      bisect P=5.884  ok       bounce=107.5% os= 53.1% final= 0.87 ss_err= 13.3%
-      bisect P=6.08  OSC      bounce=113.6% os= 56.3% final= 0.87 ss_err= 13.1%
-      bisect P=5.981  OSC      bounce=110.4% os= 54.6% final= 0.87 ss_err= 13.2%
-    P=5.981 D=0.5844  OSC      bounce=110.4% os= 54.6% final= 0.87 ss_err= 13.2%
-    P=5.981 D=0.7597  ok       bounce= 89.7% os= 45.7% final= 0.87 ss_err= 13.1%
-    P=5.981 D=0.9876  ok       bounce= 68.4% os= 35.8% final= 0.87 ss_err= 13.0%
-    P=5.981 D=1.284  ok       bounce= 47.5% os= 25.0% final= 0.87 ss_err= 12.9%
-    P=5.981 D=1.669  ok       bounce= 28.2% os= 13.6% final= 0.87 ss_err= 12.7%
-    P=5.981 D=2.17  ok       bounce= 11.9% os=  2.0% final= 0.87 ss_err= 12.5%
-    P=5.981 D=2.821  ok       bounce=  0.4% os=  0.0% final= 0.88 ss_err= 12.3%
-  [conf1_160kt] pitch: step 4 #2, raise P from 5.981 until it oscillates again (D=2.821)
-    P=7.776 D=2.821  ok       bounce= 19.7% os= 11.0% final= 0.90 ss_err=  9.9%
-    P=10.11 D=2.821  UNSTABLE bounce=  0.0% os=  0.0% final= 0.00 ss_err=100.0%
-      bisect P=8.866  ok       bounce= 48.8% os= 28.4% final= 0.91 ss_err=  8.9%
-      bisect P=9.467  ok       bounce= 79.9% os= 38.6% final= 0.92 ss_err=  8.4%
-      bisect P=9.782  ok       bounce= 98.4% os= 43.6% final= 0.92 ss_err=  8.2%
-      bisect P=9.944  UNSTABLE bounce=  0.0% os=  0.0% final= 0.00 ss_err=100.0%
-    P=9.944 D=2.821  UNSTABLE bounce=  0.0% os=  0.0% final= 0.00 ss_err=100.0%
-    P=9.944 D=3.667  ok       bounce= 55.6% os= 25.6% final= 0.92 ss_err=  7.9%
-    P=9.944 D=4.767  ok       bounce= 24.7% os=  6.2% final= 0.92 ss_err=  7.8%
-    P=9.944 D=6.197  ok       bounce=  8.8% os=  0.0% final= 0.92 ss_err=  7.6%
-    P=9.944 D=8.056  ok       bounce=  2.3% os=  0.0% final= 0.93 ss_err=  7.4%
-    P=9.944 D=10.47  ok       bounce=  0.2% os=  0.0% final= 0.93 ss_err=  7.1%
-  [conf1_160kt] pitch: step 4 #3, raise P from 9.944 until it oscillates again (D=10.47)
-    no oscillation up to the P cap: keep P=9.944
+    P=0.6755 D=0.7597  ok       bounce=  0.0% os=  0.0% final= 0.48 ss_err= 52.4%
+    P=0.6755 D=0.9876  ok       bounce=  0.0% os=  0.0% final= 0.49 ss_err= 51.1%
+    P=0.6755 D=1.284  ok       bounce=  0.0% os=  0.0% final= 0.50 ss_err= 49.5%
+  [conf1_160kt] pitch: step 4 #1, raise P from 0.6755 until it oscillates again (D=1.284)
+    P=0.8782 D=1.284  ok       bounce=  0.0% os=  0.0% final= 0.55 ss_err= 44.9%
+    P=1.142 D=1.284  ok       bounce=  0.0% os=  0.0% final= 0.60 ss_err= 40.0%
+    P=1.484 D=1.284  ok       bounce=  0.0% os=  0.0% final= 0.65 ss_err= 34.9%
+    P=1.929 D=1.284  ok       bounce=  1.6% os=  0.0% final= 0.70 ss_err= 30.0%
+    P=2.508 D=1.284  ok       bounce=  7.8% os=  0.0% final= 0.75 ss_err= 25.3%
+    P=3.261 D=1.284  ok       bounce= 16.5% os=  1.8% final= 0.79 ss_err= 20.9%
+    P=4.239 D=1.284  ok       bounce= 27.8% os= 11.2% final= 0.83 ss_err= 17.1%
+    P=5.511 D=1.284  ok       bounce= 41.5% os= 21.0% final= 0.86 ss_err= 13.8%
+    P=7.164 D=1.284  ok       bounce= 78.2% os= 45.0% final= 0.89 ss_err= 11.1%
+    P=9.313 D=1.284  UNSTABLE bounce=  0.0% os=  0.0% final= 0.00 ss_err=100.0%
+      bisect P=8.168  UNSTABLE bounce=  0.0% os=  0.0% final= 0.00 ss_err=100.0%
+      bisect P=7.649  ok       bounce=105.7% os= 55.6% final= 0.90 ss_err= 10.5%
+      bisect P=7.904  ok       bounce=128.9% os= 61.3% final= 0.90 ss_err= 10.2%
+      bisect P=8.035  UNSTABLE bounce=  0.0% os=  0.0% final= 0.00 ss_err=100.0%
+    P=8.035 D=1.284  UNSTABLE bounce=  0.0% os=  0.0% final= 0.00 ss_err=100.0%
+    P=8.035 D=1.669  ok       bounce= 87.3% os= 48.3% final= 0.90 ss_err=  9.9%
+    P=8.035 D=2.17  ok       bounce= 48.7% os= 31.5% final= 0.90 ss_err=  9.8%
+    P=8.035 D=2.821  ok       bounce= 23.9% os= 14.8% final= 0.90 ss_err=  9.7%
+    P=8.035 D=3.667  ok       bounce=  5.9% os=  0.0% final= 0.90 ss_err=  9.5%
+    P=8.035 D=4.767  ok       bounce=  0.0% os=  0.0% final= 0.91 ss_err=  9.3%
+  [conf1_160kt] pitch: step 4 #2, raise P from 8.035 until it oscillates again (D=4.767)
+    P=10.45 D=4.767  ok       bounce= 37.7% os= 12.4% final= 0.93 ss_err=  7.5%
+    no oscillation up to the P cap: keep P=8.035
   [conf1_160kt] pitch: step 6, raise I until the setpoint is reached without overshoot
-    I=0  ok       bounce=  0.2% os=  0.0% final= 0.88 ss_err= 11.9%
-    I=0.01989  ok       bounce=  0.0% os=  0.0% final= 0.90 ss_err= 10.3%
-    I=0.02585  ok       bounce=  0.0% os=  0.0% final= 0.90 ss_err= 10.2%
-    I=0.03361  ok       bounce=  0.0% os=  0.0% final= 0.90 ss_err= 10.0%
-    I=0.04369  ok       bounce=  0.0% os=  0.0% final= 0.90 ss_err=  9.9%
-    I=0.0568  ok       bounce=  0.0% os=  0.0% final= 0.90 ss_err=  9.7%
-    I=0.07384  ok       bounce=  0.0% os=  0.0% final= 0.91 ss_err=  9.4%
-    I=0.096  ok       bounce=  0.0% os=  0.0% final= 0.91 ss_err=  9.1%
-    I=0.1248  ok       bounce=  0.0% os=  0.0% final= 0.91 ss_err=  8.7%
-    I=0.1622  ok       bounce=  0.0% os=  0.4% final= 0.92 ss_err=  8.3%
-    I=0.2109  ok       bounce=  0.0% os=  0.9% final= 0.92 ss_err=  7.7%
-    I=0.2742  ok       bounce=  0.0% os=  1.4% final= 0.93 ss_err=  7.1%
-    I=0.3564  ok       bounce=  1.0% os=  2.2% final= 0.94 ss_err=  6.4%
-  [conf1_160kt] pitch: kp=-9.944 kd=-10.47 ki=-0.2742
+    I=0  ok       bounce=  9.0% os=  0.0% final= 0.75 ss_err= 25.2%
+    I=0.01607  ok       bounce=  9.3% os=  0.0% final= 0.76 ss_err= 23.6%
+    I=0.02089  ok       bounce=  9.4% os=  0.0% final= 0.77 ss_err= 23.1%
+    I=0.02716  ok       bounce=  9.5% os=  0.0% final= 0.77 ss_err= 22.5%
+    I=0.03531  ok       bounce=  9.7% os=  0.0% final= 0.78 ss_err= 21.8%
+    I=0.0459  ok       bounce=  9.8% os=  0.0% final= 0.79 ss_err= 20.9%
+    I=0.05967  ok       bounce= 10.1% os=  0.0% final= 0.80 ss_err= 19.8%
+    I=0.07757  ok       bounce= 10.2% os=  0.0% final= 0.82 ss_err= 18.5%
+    I=0.1008  ok       bounce= 10.0% os=  0.0% final= 0.83 ss_err= 16.9%
+    I=0.1311  ok       bounce=  9.8% os=  0.0% final= 0.85 ss_err= 15.1%
+    I=0.1704  ok       bounce=  9.6% os=  0.0% final= 0.87 ss_err= 13.1%
+    I=0.2215  ok       bounce=  9.4% os=  0.0% final= 0.89 ss_err= 10.9%
+    I=0.288  ok       bounce=  9.2% os=  0.0% final= 0.91 ss_err=  8.8%
+    I=0.3744  ok       bounce=  9.0% os=  0.6% final= 0.93 ss_err=  6.8%
+    I=0.4867  ok       bounce=  8.8% os=  1.4% final= 0.95 ss_err=  5.0%
+    I=0.6327  ok       bounce=  8.7% os=  2.3% final= 0.96 ss_err=  3.5%
+  [conf1_160kt] pitch: kp=-8.035 kd=-4.767 ki=-0.4867
   [conf1_160kt] roll: steps 1-2, gains 0, raise P until steady oscillation
     P=0.01139 D=0  ok       bounce=  0.0% os=  0.0% final= 0.16 ss_err= 83.6%
     P=0.01481 D=0  ok       bounce=  0.0% os=  0.0% final= 0.21 ss_err= 79.0%
@@ -445,7 +464,7 @@
     P=0.07148 D=0  ok       bounce=  0.0% os=  0.0% final= 0.70 ss_err= 30.1%
     P=0.09293 D=0  ok       bounce=  0.0% os=  0.0% final= 0.79 ss_err= 20.7%
     P=0.1208 D=0  ok       bounce=  0.0% os=  0.0% final= 0.87 ss_err= 12.8%
-    P=0.157 D=0  ok       bounce=  0.0% os=  0.0% final= 0.92 ss_err=  7.5%
+    P=0.157 D=0  ok       bounce=  0.0% os=  0.0% final= 0.93 ss_err=  7.5%
     P=0.2042 D=0  ok       bounce=  0.5% os=  0.0% final= 0.95 ss_err=  4.9%
     P=0.2654 D=0  ok       bounce=  0.0% os=  0.0% final= 0.96 ss_err=  4.3%
     P=0.345 D=0  ok       bounce=  6.2% os=  4.9% final= 0.96 ss_err=  3.9%
@@ -473,19 +492,19 @@
     P=2.861 D=0.1795  ok       bounce= 74.0% os= 49.1% final= 0.99 ss_err=  0.6%
     P=2.861 D=0.2334  ok       bounce= 65.7% os= 44.9% final= 1.00 ss_err=  0.5%
     P=2.861 D=0.3034  ok       bounce= 56.2% os= 39.8% final= 1.00 ss_err=  0.4%
-    P=2.861 D=0.3944  ok       bounce= 45.4% os= 33.7% final= 1.00 ss_err=  0.3%
+    P=2.861 D=0.3944  ok       bounce= 45.5% os= 33.7% final= 1.00 ss_err=  0.3%
     P=2.861 D=0.5127  ok       bounce= 34.0% os= 26.7% final= 1.00 ss_err=  0.3%
-    P=2.861 D=0.6666  ok       bounce= 22.3% os= 18.8% final= 1.00 ss_err=  0.3%
+    P=2.861 D=0.6666  ok       bounce= 22.4% os= 18.8% final= 1.00 ss_err=  0.3%
     P=2.861 D=0.8665  ok       bounce= 11.5% os= 10.6% final= 1.00 ss_err=  0.2%
     P=2.861 D=1.126  ok       bounce=  3.5% os=  3.2% final= 1.00 ss_err=  0.2%
-    P=2.861 D=1.464  ok       bounce=  0.4% os=  0.3% final= 1.00 ss_err=  0.1%
+    P=2.861 D=1.464  ok       bounce=  0.4% os=  0.2% final= 1.00 ss_err=  0.1%
   [conf1_160kt] roll: step 4 #1, raise P from 2.861 until it oscillates again (D=1.464)
     P=3.719 D=1.464  ok       bounce=  1.7% os=  1.5% final= 1.00 ss_err=  0.1%
-    P=4.835 D=1.464  ok       bounce=  7.0% os=  6.7% final= 1.00 ss_err=  0.1%
+    P=4.835 D=1.464  ok       bounce=  7.0% os=  6.7% final= 1.00 ss_err=  0.0%
     no oscillation up to the P cap: keep P=2.861
   [conf1_160kt] roll: step 6, raise I until the setpoint is reached without overshoot
-    I=0  ok       bounce=  0.4% os=  0.3% final= 1.00 ss_err=  0.1%
-    already at the setpoint with I=0 (ok       bounce=  0.4% os=  0.3% final= 1.00 ss_err=  0.1%): I = 0
+    I=0  ok       bounce=  0.4% os=  0.2% final= 1.00 ss_err=  0.1%
+    already at the setpoint with I=0 (ok       bounce=  0.4% os=  0.2% final= 1.00 ss_err=  0.1%): I = 0
   [conf1_160kt] roll: kp=2.861 kd=1.464 ki=0
   [conf1_160kt] course: steps 1-2, gains 0, raise P until steady oscillation
     P=0.05018 D=0  ok       bounce=  0.0% os=  0.0% final= 0.34 ss_err= 66.4%
@@ -506,32 +525,33 @@
     P=2.568 D=0  ok       bounce=  0.0% os=  0.7% final= 1.01 ss_err=  0.7%
     P=3.339 D=0  ok       bounce=  0.0% os=  0.6% final= 1.01 ss_err=  0.6%
     P=4.34 D=0  ok       bounce=  0.0% os=  0.4% final= 1.00 ss_err=  0.4%
-    P=5.643 D=0  ok       bounce=  1.9% os=  2.2% final= 1.00 ss_err=  0.3%
-    P=7.335 D=0  ok       bounce= 10.0% os=  9.2% final= 1.00 ss_err=  0.3%
-    P=9.536 D=0  ok       bounce= 44.3% os= 36.8% final= 1.00 ss_err=  0.2%
-    no steady oscillation up to the linear-range cap: P = cap = 10
-  [conf1_160kt] course: step 3, raise D until the oscillation is gone (P=10)
-    P=10 D=0.1  ok       bounce= 50.5% os= 41.8% final= 1.00 ss_err=  0.2%
-    P=10 D=0.13  ok       bounce= 50.0% os= 41.5% final= 1.00 ss_err=  0.2%
-    P=10 D=0.169  ok       bounce= 49.8% os= 41.3% final= 1.00 ss_err=  0.2%
-    P=10 D=0.2197  ok       bounce= 49.1% os= 40.9% final= 1.00 ss_err=  0.2%
-    P=10 D=0.2856  ok       bounce= 48.2% os= 40.2% final= 1.00 ss_err=  0.2%
-    P=10 D=0.3713  ok       bounce= 46.9% os= 39.3% final= 1.00 ss_err=  0.2%
-    P=10 D=0.4827  ok       bounce= 45.8% os= 38.5% final= 1.00 ss_err=  0.2%
-    P=10 D=0.6275  ok       bounce= 43.7% os= 37.1% final= 1.00 ss_err=  0.2%
-    P=10 D=0.8157  ok       bounce= 41.6% os= 35.6% final= 1.00 ss_err=  0.2%
-    P=10 D=1.06  ok       bounce= 38.8% os= 33.5% final= 1.00 ss_err=  0.2%
-    P=10 D=1.379  ok       bounce= 35.3% os= 30.9% final= 1.00 ss_err=  0.2%
-    P=10 D=1.792  ok       bounce= 31.1% os= 27.7% final= 1.00 ss_err=  0.2%
-    P=10 D=2.33  ok       bounce= 25.7% os= 23.4% final= 1.00 ss_err=  0.2%
-    P=10 D=3.029  ok       bounce= 20.1% os= 18.8% final= 1.00 ss_err=  0.2%
-    P=10 D=3.937  ok       bounce= 13.3% os= 12.8% final= 1.00 ss_err=  0.3%
-    P=10 D=5.119  ok       bounce=  6.4% os=  6.1% final= 1.00 ss_err=  0.3%
-    P=10 D=6.654  ok       bounce=  0.9% os=  0.3% final= 1.00 ss_err=  0.3%
+    P=5.643 D=0  ok       bounce=  2.0% os=  2.3% final= 1.00 ss_err=  0.3%
+    P=7.335 D=0  ok       bounce= 10.3% os=  9.4% final= 1.00 ss_err=  0.3%
+    P=9.536 D=0  ok       bounce= 45.1% os= 37.5% final= 1.00 ss_err=  0.2%
+    no steady oscillation up to the linear-range cap: P = cap = 11.67
+  [conf1_160kt] course: step 3, raise D until the oscillation is gone (P=11.67)
+    P=11.67 D=0.1167  ok       bounce= 89.3% os= 61.5% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.1517  ok       bounce= 89.0% os= 61.5% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.1972  ok       bounce= 88.3% os= 61.3% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.2563  ok       bounce= 86.7% os= 60.6% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.3332  ok       bounce= 84.5% os= 59.7% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.4332  ok       bounce= 82.8% os= 59.0% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.5631  ok       bounce= 79.6% os= 57.7% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.7321  ok       bounce= 76.6% os= 56.5% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.9517  ok       bounce= 71.2% os= 54.1% final= 1.00 ss_err=  0.2%
+    P=11.67 D=1.237  ok       bounce= 65.7% os= 51.7% final= 1.00 ss_err=  0.2%
+    P=11.67 D=1.608  ok       bounce= 59.9% os= 49.0% final= 1.00 ss_err=  0.2%
+    P=11.67 D=2.091  ok       bounce= 51.8% os= 44.6% final= 1.00 ss_err=  0.2%
+    P=11.67 D=2.718  ok       bounce= 44.5% os= 39.8% final= 1.00 ss_err=  0.2%
+    P=11.67 D=3.534  ok       bounce= 37.1% os= 34.3% final= 1.00 ss_err=  0.2%
+    P=11.67 D=4.594  ok       bounce= 28.3% os= 27.0% final= 1.00 ss_err=  0.2%
+    P=11.67 D=5.972  ok       bounce= 19.0% os= 18.9% final= 1.00 ss_err=  0.3%
+    P=11.67 D=7.763  ok       bounce=  9.0% os=  9.1% final= 1.00 ss_err=  0.3%
+    P=11.67 D=10.09  ok       bounce=  1.3% os=  0.3% final= 1.00 ss_err=  0.3%
   [conf1_160kt] course: step 6, raise I until the setpoint is reached without overshoot
-    I=0  ok       bounce=  0.9% os=  0.3% final= 1.00 ss_err=  0.3%
-    already at the setpoint with I=0 (ok       bounce=  0.9% os=  0.3% final= 1.00 ss_err=  0.3%): I = 0
-  [conf1_160kt] course: kp=10 kd=6.654 ki=0
+    I=0  ok       bounce=  1.3% os=  0.3% final= 1.00 ss_err=  0.3%
+    already at the setpoint with I=0 (ok       bounce=  1.3% os=  0.3% final= 1.00 ss_err=  0.3%): I = 0
+  [conf1_160kt] course: kp=11.67 kd=10.09 ki=0
 == tuning at conf2_145kt
   B&M start: roll_kp=0.7376, roll_ki=0, roll_kd=0.3426, pitch_kp=-5.415, pitch_ki=-2.708, pitch_kd=-3.404, course_kp=2.215, course_ki=0.1845, course_kd=0, qbar_psf=67.61, vg_fps=263.9
   [conf2_145kt] pitch: steps 1-2, gains 0, raise P until steady oscillation
@@ -593,8 +613,8 @@
     P=11.04 D=5.379  ok       bounce= 22.7% os=  5.9% final= 1.02 ss_err=  2.4%
     no oscillation up to the P cap: keep P=8.491
   [conf2_145kt] pitch: step 6, raise I until the setpoint is reached without overshoot
-    I=0  ok       bounce=  0.0% os=  3.4% final= 1.02 ss_err=  1.6%
-    already at the setpoint with I=0 (ok       bounce=  0.0% os=  3.4% final= 1.02 ss_err=  1.6%): I = 0
+    I=0  ok       bounce=  3.7% os=  3.4% final= 0.99 ss_err=  1.1%
+    already at the setpoint with I=0 (ok       bounce=  3.7% os=  3.4% final= 0.99 ss_err=  1.1%): I = 0
   [conf2_145kt] pitch: kp=-8.491 kd=-5.379 ki=-0
   [conf2_145kt] roll: steps 1-2, gains 0, raise P until steady oscillation
     P=0.01475 D=0  ok       bounce=  0.0% os=  0.0% final= 0.18 ss_err= 81.8%
@@ -670,30 +690,31 @@
     P=4.981 D=0  ok       bounce=  1.3% os=  1.6% final= 1.00 ss_err=  0.3%
     P=6.475 D=0  ok       bounce=  8.7% os=  7.7% final= 1.00 ss_err=  0.2%
     P=8.418 D=0  ok       bounce= 35.8% os= 29.4% final= 1.00 ss_err=  0.2%
-    no steady oscillation up to the linear-range cap: P = cap = 10
-  [conf2_145kt] course: step 3, raise D until the oscillation is gone (P=10)
-    P=10 D=0.1  ok       bounce= 63.8% os= 49.7% final= 1.00 ss_err=  0.2%
-    P=10 D=0.13  ok       bounce= 63.0% os= 49.4% final= 1.00 ss_err=  0.2%
-    P=10 D=0.169  ok       bounce= 62.8% os= 49.3% final= 1.00 ss_err=  0.2%
-    P=10 D=0.2197  ok       bounce= 61.7% os= 48.8% final= 1.00 ss_err=  0.2%
-    P=10 D=0.2856  ok       bounce= 60.1% os= 48.0% final= 1.00 ss_err=  0.2%
-    P=10 D=0.3713  ok       bounce= 58.2% os= 46.9% final= 1.00 ss_err=  0.2%
-    P=10 D=0.4827  ok       bounce= 56.5% os= 46.1% final= 1.00 ss_err=  0.2%
-    P=10 D=0.6275  ok       bounce= 53.6% os= 44.3% final= 1.00 ss_err=  0.2%
-    P=10 D=0.8157  ok       bounce= 50.9% os= 42.6% final= 1.00 ss_err=  0.2%
-    P=10 D=1.06  ok       bounce= 47.6% os= 40.3% final= 1.00 ss_err=  0.2%
-    P=10 D=1.379  ok       bounce= 43.4% os= 37.3% final= 1.00 ss_err=  0.2%
-    P=10 D=1.792  ok       bounce= 38.8% os= 33.9% final= 1.00 ss_err=  0.2%
-    P=10 D=2.33  ok       bounce= 33.0% os= 29.5% final= 1.00 ss_err=  0.2%
-    P=10 D=3.029  ok       bounce= 25.9% os= 23.7% final= 1.00 ss_err=  0.2%
-    P=10 D=3.937  ok       bounce= 18.4% os= 17.2% final= 1.00 ss_err=  0.2%
-    P=10 D=5.119  ok       bounce=  9.9% os=  9.2% final= 1.00 ss_err=  0.3%
-    P=10 D=6.654  ok       bounce=  2.6% os=  1.6% final= 1.00 ss_err=  0.3%
-    P=10 D=8.65  ok       bounce=  0.1% os=  0.3% final= 1.00 ss_err=  0.3%
+    P=10.94 D=0  ok       bounce= 94.2% os= 62.4% final= 1.00 ss_err=  0.1%
+    no steady oscillation up to the linear-range cap: P = cap = 11.67
+  [conf2_145kt] course: step 3, raise D until the oscillation is gone (P=11.67)
+    P=11.67 D=0.1167  ok       bounce=111.1% os= 68.4% final= 1.00 ss_err=  0.1%
+    P=11.67 D=0.1517  ok       bounce=109.8% os= 67.9% final= 1.00 ss_err=  0.1%
+    P=11.67 D=0.1972  ok       bounce=109.1% os= 67.8% final= 1.00 ss_err=  0.1%
+    P=11.67 D=0.2563  ok       bounce=108.3% os= 67.5% final= 1.00 ss_err=  0.1%
+    P=11.67 D=0.3332  ok       bounce=105.5% os= 66.4% final= 1.00 ss_err=  0.1%
+    P=11.67 D=0.4332  ok       bounce=102.2% os= 65.1% final= 1.00 ss_err=  0.1%
+    P=11.67 D=0.5631  ok       bounce= 99.7% os= 64.2% final= 1.00 ss_err=  0.1%
+    P=11.67 D=0.7321  ok       bounce= 95.4% os= 62.4% final= 1.00 ss_err=  0.1%
+    P=11.67 D=0.9517  ok       bounce= 89.1% os= 59.9% final= 1.00 ss_err=  0.2%
+    P=11.67 D=1.237  ok       bounce= 82.5% os= 57.2% final= 1.00 ss_err=  0.2%
+    P=11.67 D=1.608  ok       bounce= 75.6% os= 54.5% final= 1.00 ss_err=  0.2%
+    P=11.67 D=2.091  ok       bounce= 64.7% os= 49.5% final= 1.00 ss_err=  0.2%
+    P=11.67 D=2.718  ok       bounce= 53.7% os= 44.3% final= 1.00 ss_err=  0.2%
+    P=11.67 D=3.534  ok       bounce= 42.8% os= 38.2% final= 1.00 ss_err=  0.2%
+    P=11.67 D=4.594  ok       bounce= 32.2% os= 30.3% final= 1.00 ss_err=  0.2%
+    P=11.67 D=5.972  ok       bounce= 22.2% os= 21.5% final= 1.00 ss_err=  0.2%
+    P=11.67 D=7.763  ok       bounce= 11.4% os= 11.1% final= 1.00 ss_err=  0.3%
+    P=11.67 D=10.09  ok       bounce=  1.9% os=  0.8% final= 1.00 ss_err=  0.3%
   [conf2_145kt] course: step 6, raise I until the setpoint is reached without overshoot
-    I=0  ok       bounce=  0.1% os=  0.3% final= 1.00 ss_err=  0.3%
-    already at the setpoint with I=0 (ok       bounce=  0.1% os=  0.3% final= 1.00 ss_err=  0.3%): I = 0
-  [conf2_145kt] course: kp=10 kd=8.65 ki=0
+    I=0  ok       bounce=  1.9% os=  0.8% final= 1.00 ss_err=  0.3%
+    already at the setpoint with I=0 (ok       bounce=  1.9% os=  0.8% final= 1.00 ss_err=  0.3%): I = 0
+  [conf2_145kt] course: kp=11.67 kd=10.09 ki=0
 == tuning at full_130kt
   B&M start: roll_kp=0.9985, roll_ki=0, roll_kd=0.5639, pitch_kp=-7.802, pitch_ki=-3.901, pitch_kd=-4.644, course_kp=1.901, course_ki=0.1584, course_kd=0, qbar_psf=49.95, vg_fps=226.6
   [full_130kt] pitch: steps 1-2, gains 0, raise P until steady oscillation
@@ -762,22 +783,16 @@
   [full_130kt] pitch: step 4 #3, raise P from 10.73 until it oscillates again (D=7.499)
     no oscillation up to the P cap: keep P=10.73
   [full_130kt] pitch: step 6, raise I until the setpoint is reached without overshoot
-    I=0  ok       bounce=  0.0% os= 25.4% final= 1.23 ss_err= 23.5%
-    I=0.02146  ok       bounce=  0.2% os= 26.3% final= 1.24 ss_err= 24.1%
-    I=0.02789  ok       bounce=  0.2% os= 26.2% final= 1.24 ss_err= 23.9%
-    I=0.03626  ok       bounce=  0.1% os= 26.1% final= 1.24 ss_err= 23.7%
-    I=0.04714  ok       bounce=  0.1% os= 26.0% final= 1.23 ss_err= 23.4%
-    I=0.06129  ok       bounce=  0.0% os= 25.9% final= 1.23 ss_err= 23.1%
-    I=0.07967  ok       bounce=  0.0% os= 25.7% final= 1.23 ss_err= 22.7%
-    I=0.1036  ok       bounce=  0.0% os= 25.4% final= 1.22 ss_err= 22.1%
-    I=0.1346  ok       bounce=  0.0% os= 25.1% final= 1.21 ss_err= 21.4%
-    I=0.175  ok       bounce=  0.0% os= 24.8% final= 1.20 ss_err= 20.5%
-  [full_130kt] pitch: kp=-10.73 kd=-7.499 ki=-0.1346
+    I=0  ok       bounce=  0.1% os= 25.4% final= 1.20 ss_err= 20.5%
+    I=0.02146  ok       bounce=  6.5% os= 26.3% final= 1.20 ss_err= 19.9%
+    I=0.02789  ok       bounce=  6.5% os= 26.2% final= 1.19 ss_err= 19.4%
+    I=0.03626  ok       bounce=  6.6% os= 26.1% final= 1.19 ss_err= 18.8%
+  [full_130kt] pitch: kp=-10.73 kd=-7.499 ki=-0.02789
   [full_130kt] roll: steps 1-2, gains 0, raise P until steady oscillation
     P=0.01997 D=0  ok       bounce=  0.0% os=  0.0% final= 0.20 ss_err= 80.0%
     P=0.02596 D=0  ok       bounce=  0.0% os=  0.0% final= 0.25 ss_err= 74.6%
     P=0.03375 D=0  ok       bounce=  0.0% os=  0.0% final= 0.32 ss_err= 68.1%
-    P=0.04387 D=0  ok       bounce=  0.0% os=  0.0% final= 0.40 ss_err= 60.3%
+    P=0.04387 D=0  ok       bounce=  0.0% os=  0.0% final= 0.40 ss_err= 60.4%
     P=0.05703 D=0  ok       bounce=  0.0% os=  0.0% final= 0.49 ss_err= 51.4%
     P=0.07415 D=0  ok       bounce=  0.0% os=  0.0% final= 0.59 ss_err= 41.4%
     P=0.09639 D=0  ok       bounce=  0.0% os=  0.0% final= 0.69 ss_err= 31.0%
@@ -795,7 +810,7 @@
     P=2.246 D=0  ok       bounce= 82.4% os= 53.1% final= 1.02 ss_err=  1.8%
     P=2.919 D=0  ok       bounce=100.3% os= 61.2% final= 0.95 ss_err=  4.9%
     P=3.795 D=0  ok       bounce=118.0% os= 69.0% final= 1.00 ss_err=  0.5%
-    P=4.934 D=0  ok       bounce=133.0% os= 76.3% final= 1.03 ss_err=  2.6%
+    P=4.934 D=0  ok       bounce=133.0% os= 76.3% final= 1.03 ss_err=  2.5%
     no steady oscillation up to the linear-range cap: P = cap = 5.73
   [full_130kt] roll: step 3, raise D until the oscillation is gone (P=5.73)
     P=5.73 D=0.0573  OSC      bounce=139.9% os= 77.0% final= 0.91 ss_err=  9.2%
@@ -805,7 +820,7 @@
     P=5.73 D=0.1636  OSC      bounce=124.5% os= 70.6% final= 0.95 ss_err=  5.0%
     P=5.73 D=0.2127  OSC      bounce=118.1% os= 67.9% final= 0.96 ss_err=  3.8%
     P=5.73 D=0.2766  OSC      bounce=110.1% os= 64.6% final= 0.97 ss_err=  2.7%
-    P=5.73 D=0.3595  ok       bounce=100.4% os= 60.4% final= 0.98 ss_err=  1.7%
+    P=5.73 D=0.3595  OSC      bounce=100.4% os= 60.4% final= 0.98 ss_err=  1.7%
     P=5.73 D=0.4674  ok       bounce= 88.9% os= 55.3% final= 0.99 ss_err=  1.0%
     P=5.73 D=0.6076  ok       bounce= 75.8% os= 49.2% final= 0.99 ss_err=  0.6%
     P=5.73 D=0.7899  ok       bounce= 61.2% os= 41.9% final= 1.00 ss_err=  0.3%
@@ -822,13 +837,13 @@
     P=0.03802 D=0  ok       bounce=  0.0% os=  0.0% final= 0.36 ss_err= 64.2%
     P=0.04943 D=0  ok       bounce=  0.0% os=  0.0% final= 0.42 ss_err= 58.2%
     P=0.06426 D=0  ok       bounce=  0.0% os=  0.0% final= 0.49 ss_err= 51.2%
-    P=0.08354 D=0  ok       bounce=  0.0% os=  0.0% final= 0.57 ss_err= 43.2%
-    P=0.1086 D=0  ok       bounce=  0.0% os=  0.0% final= 0.65 ss_err= 34.5%
+    P=0.08354 D=0  ok       bounce=  0.0% os=  0.0% final= 0.57 ss_err= 43.3%
+    P=0.1086 D=0  ok       bounce=  0.0% os=  0.0% final= 0.65 ss_err= 34.6%
     P=0.1412 D=0  ok       bounce=  0.0% os=  0.0% final= 0.74 ss_err= 25.6%
-    P=0.1835 D=0  ok       bounce=  0.0% os=  0.0% final= 0.83 ss_err= 17.0%
+    P=0.1835 D=0  ok       bounce=  0.0% os=  0.0% final= 0.83 ss_err= 17.1%
     P=0.2386 D=0  ok       bounce=  0.0% os=  0.0% final= 0.90 ss_err=  9.6%
     P=0.3102 D=0  ok       bounce=  0.0% os=  0.0% final= 0.96 ss_err=  3.9%
-    P=0.4032 D=0  ok       bounce=  0.0% os=  0.7% final= 1.00 ss_err=  0.3%
+    P=0.4032 D=0  ok       bounce=  0.0% os=  0.6% final= 1.00 ss_err=  0.3%
     P=0.5242 D=0  ok       bounce=  0.0% os=  1.8% final= 1.01 ss_err=  1.4%
     P=0.6814 D=0  ok       bounce=  0.0% os=  1.9% final= 1.02 ss_err=  1.8%
     P=0.8859 D=0  ok       bounce=  0.0% os=  1.6% final= 1.02 ss_err=  1.6%
@@ -841,69 +856,72 @@
     P=5.559 D=0  ok       bounce= 10.7% os=  8.4% final= 1.00 ss_err=  0.3%
     P=7.226 D=0  ok       bounce= 30.6% os= 23.3% final= 1.00 ss_err=  0.2%
     P=9.394 D=0  ok       bounce= 89.9% os= 57.1% final= 1.00 ss_err=  0.2%
-    no steady oscillation up to the linear-range cap: P = cap = 10
-  [full_130kt] course: step 3, raise D until the oscillation is gone (P=10)
-    P=10 D=0.1  ok       bounce=108.9% os= 63.8% final= 1.00 ss_err=  0.1%
-    P=10 D=0.13  ok       bounce=107.8% os= 63.4% final= 1.00 ss_err=  0.1%
-    P=10 D=0.169  ok       bounce=106.2% os= 62.8% final= 1.00 ss_err=  0.1%
-    P=10 D=0.2197  ok       bounce=105.7% os= 62.8% final= 1.00 ss_err=  0.1%
-    P=10 D=0.2856  ok       bounce=102.8% os= 61.6% final= 1.00 ss_err=  0.1%
-    P=10 D=0.3713  ok       bounce= 99.6% os= 60.4% final= 1.00 ss_err=  0.1%
-    P=10 D=0.4827  ok       bounce= 96.8% os= 59.4% final= 1.00 ss_err=  0.2%
-    P=10 D=0.6275  ok       bounce= 91.3% os= 57.2% final= 1.00 ss_err=  0.2%
-    P=10 D=0.8157  ok       bounce= 85.7% os= 55.1% final= 1.00 ss_err=  0.2%
-    P=10 D=1.06  ok       bounce= 78.5% os= 52.3% final= 1.00 ss_err=  0.2%
-    P=10 D=1.379  ok       bounce= 69.8% os= 48.8% final= 1.00 ss_err=  0.2%
-    P=10 D=1.792  ok       bounce= 59.5% os= 44.4% final= 1.00 ss_err=  0.2%
-    P=10 D=2.33  ok       bounce= 48.2% os= 39.0% final= 1.00 ss_err=  0.2%
-    P=10 D=3.029  ok       bounce= 38.8% os= 32.8% final= 1.00 ss_err=  0.2%
-    P=10 D=3.937  ok       bounce= 29.1% os= 25.2% final= 1.00 ss_err=  0.2%
-    P=10 D=5.119  ok       bounce= 18.2% os= 15.7% final= 1.00 ss_err=  0.3%
-    P=10 D=6.654  ok       bounce=  8.2% os=  6.3% final= 1.00 ss_err=  0.3%
-    P=10 D=8.65  ok       bounce=  2.7% os=  0.9% final= 1.00 ss_err=  0.3%
-    P=10 D=11.25  OSC      bounce= 26.1% os= 39.3% final= 0.97 ss_err=  2.8%
-    P=10 D=14.62  OSC      bounce= 54.6% os= 45.1% final= 1.08 ss_err=  7.7%
-    P=10 D=19  OSC      bounce= 61.4% os= 41.6% final= 1.06 ss_err=  6.2%
-    P=10 D=24.71  OSC      bounce= 52.1% os= 28.9% final= 1.00 ss_err=  0.4%
-    P=10 D=32.12  OSC      bounce=  1.6% os= 25.5% final= 1.00 ss_err=  0.5%
-    P=10 D=41.75  OSC      bounce=  5.3% os= 24.6% final= 1.06 ss_err=  5.6%
-    P=10 D=54.28  OSC      bounce= 10.3% os= 25.7% final= 1.08 ss_err=  7.9%
-    P=10 D=70.56  OSC      bounce= 15.0% os= 24.7% final= 1.07 ss_err=  7.0%
-    P=10 D=91.73  OSC      bounce= 20.3% os= 27.4% final= 1.11 ss_err= 10.9%
-    P=10 D=119.3  OSC      bounce= 25.7% os= 27.8% final= 1.13 ss_err= 12.7%
-    P=10 D=155  OSC      bounce= 29.6% os= 26.8% final= 1.14 ss_err= 13.9%
-    D cannot remove it: reduce P to 7.692 and repeat step 3
-    P=7.692 D=0.07692  ok       bounce= 39.2% os= 30.3% final= 1.00 ss_err=  0.2%
-    P=7.692 D=0.1  ok       bounce= 38.7% os= 29.9% final= 1.00 ss_err=  0.2%
-    P=7.692 D=0.13  ok       bounce= 38.2% os= 29.5% final= 1.00 ss_err=  0.2%
-    P=7.692 D=0.169  ok       bounce= 37.5% os= 29.0% final= 1.00 ss_err=  0.2%
-    P=7.692 D=0.2197  ok       bounce= 36.7% os= 28.5% final= 1.00 ss_err=  0.2%
-    P=7.692 D=0.2856  ok       bounce= 35.7% os= 27.7% final= 1.00 ss_err=  0.2%
-    P=7.692 D=0.3713  ok       bounce= 34.2% os= 26.6% final= 1.00 ss_err=  0.2%
-    P=7.692 D=0.4827  ok       bounce= 32.5% os= 25.5% final= 1.00 ss_err=  0.2%
-    P=7.692 D=0.6275  ok       bounce= 30.3% os= 23.8% final= 1.00 ss_err=  0.2%
-    P=7.692 D=0.8157  ok       bounce= 27.6% os= 21.8% final= 1.00 ss_err=  0.2%
-    P=7.692 D=1.06  ok       bounce= 24.3% os= 19.3% final= 1.00 ss_err=  0.2%
-    P=7.692 D=1.379  ok       bounce= 20.5% os= 16.3% final= 1.00 ss_err=  0.2%
-    P=7.692 D=1.792  ok       bounce= 16.2% os= 12.7% final= 1.00 ss_err=  0.2%
-    P=7.692 D=2.33  ok       bounce= 11.6% os=  8.9% final= 1.00 ss_err=  0.2%
-    P=7.692 D=3.029  ok       bounce=  7.3% os=  5.1% final= 1.00 ss_err=  0.3%
-    P=7.692 D=3.937  ok       bounce=  3.7% os=  1.9% final= 1.00 ss_err=  0.3%
-    P=7.692 D=5.119  ok       bounce=  1.0% os=  0.8% final= 1.00 ss_err=  0.3%
+    no steady oscillation up to the linear-range cap: P = cap = 11.67
+  [full_130kt] course: step 3, raise D until the oscillation is gone (P=11.67)
+    P=11.67 D=0.1167  OSC      bounce=158.3% os=144.4% final= 1.06 ss_err=  5.8%
+    P=11.67 D=0.1517  OSC      bounce=156.1% os=137.9% final= 1.00 ss_err=  0.3%
+    P=11.67 D=0.1972  OSC      bounce=157.4% os=126.3% final= 0.96 ss_err=  3.8%
+    P=11.67 D=0.2563  OSC      bounce=159.2% os=128.1% final= 1.03 ss_err=  2.5%
+    P=11.67 D=0.3332  OSC      bounce=156.8% os=110.9% final= 1.04 ss_err=  4.4%
+    P=11.67 D=0.4332  OSC      bounce=150.9% os= 89.5% final= 0.88 ss_err= 12.3%
+    P=11.67 D=0.5631  OSC      bounce=146.7% os= 77.3% final= 1.01 ss_err=  1.1%
+    P=11.67 D=0.7321  OSC      bounce=143.2% os= 75.5% final= 1.00 ss_err=  0.2%
+    P=11.67 D=0.9517  ok       bounce=136.2% os= 73.1% final= 1.00 ss_err=  0.1%
+    P=11.67 D=1.237  ok       bounce=127.1% os= 69.8% final= 1.00 ss_err=  0.1%
+    P=11.67 D=1.608  ok       bounce=115.3% os= 65.6% final= 1.00 ss_err=  0.2%
+    P=11.67 D=2.091  ok       bounce=101.6% os= 60.5% final= 1.00 ss_err=  0.2%
+    P=11.67 D=2.718  ok       bounce= 86.0% os= 54.3% final= 1.00 ss_err=  0.2%
+    P=11.67 D=3.534  ok       bounce= 67.5% os= 46.8% final= 1.00 ss_err=  0.2%
+    P=11.67 D=4.594  ok       bounce= 48.0% os= 38.0% final= 1.00 ss_err=  0.2%
+    P=11.67 D=5.972  ok       bounce= 40.0% os= 33.0% final= 1.00 ss_err=  0.2%
+    P=11.67 D=7.763  ok       bounce= 37.1% os= 43.6% final= 1.00 ss_err=  0.3%
+    P=11.67 D=10.09  OSC      bounce= 56.9% os= 51.1% final= 1.03 ss_err=  3.4%
+    P=11.67 D=13.12  OSC      bounce= 44.6% os= 49.6% final= 1.01 ss_err=  1.0%
+    P=11.67 D=17.06  OSC      bounce= 68.0% os= 53.8% final= 1.10 ss_err=  9.7%
+    P=11.67 D=22.17  OSC      bounce= 61.6% os= 45.2% final= 1.02 ss_err=  1.6%
+    P=11.67 D=28.82  OSC      bounce= 52.1% os= 31.4% final= 1.04 ss_err=  3.6%
+    P=11.67 D=37.47  OSC      bounce=  0.8% os= 26.0% final= 1.05 ss_err=  4.7%
+    P=11.67 D=48.71  OSC      bounce=  4.3% os= 23.9% final= 1.03 ss_err=  3.2%
+    P=11.67 D=63.33  OSC      bounce=  9.2% os= 24.0% final= 1.06 ss_err=  6.1%
+    P=11.67 D=82.32  OSC      bounce= 15.1% os= 22.5% final= 1.09 ss_err=  9.4%
+    P=11.67 D=107  OSC      bounce= 20.3% os= 24.0% final= 1.07 ss_err=  7.3%
+    P=11.67 D=139.1  OSC      bounce= 24.4% os= 25.0% final= 1.10 ss_err=  9.7%
+    P=11.67 D=180.9  OSC      bounce= 29.6% os= 25.8% final= 1.12 ss_err= 11.5%
+    D cannot remove it: reduce P to 8.974 and repeat step 3
+    P=8.974 D=0.08974  ok       bounce= 71.3% os= 50.0% final= 1.00 ss_err=  0.2%
+    P=8.974 D=0.1167  ok       bounce= 70.5% os= 49.7% final= 1.00 ss_err=  0.2%
+    P=8.974 D=0.1517  ok       bounce= 69.4% os= 49.2% final= 1.00 ss_err=  0.2%
+    P=8.974 D=0.1972  ok       bounce= 68.3% os= 48.8% final= 1.00 ss_err=  0.2%
+    P=8.974 D=0.2563  ok       bounce= 66.6% os= 48.1% final= 1.00 ss_err=  0.2%
+    P=8.974 D=0.3332  ok       bounce= 64.2% os= 47.0% final= 1.00 ss_err=  0.2%
+    P=8.974 D=0.4332  ok       bounce= 62.0% os= 46.0% final= 1.00 ss_err=  0.2%
+    P=8.974 D=0.5631  ok       bounce= 58.3% os= 44.2% final= 1.00 ss_err=  0.2%
+    P=8.974 D=0.7321  ok       bounce= 54.7% os= 42.3% final= 1.00 ss_err=  0.2%
+    P=8.974 D=0.9517  ok       bounce= 50.6% os= 39.9% final= 1.00 ss_err=  0.2%
+    P=8.974 D=1.237  ok       bounce= 45.5% os= 36.7% final= 1.00 ss_err=  0.2%
+    P=8.974 D=1.608  ok       bounce= 40.0% os= 32.8% final= 1.00 ss_err=  0.2%
+    P=8.974 D=2.091  ok       bounce= 33.4% os= 27.8% final= 1.00 ss_err=  0.2%
+    P=8.974 D=2.718  ok       bounce= 26.6% os= 22.4% final= 1.00 ss_err=  0.2%
+    P=8.974 D=3.534  ok       bounce= 18.4% os= 15.4% final= 1.00 ss_err=  0.2%
+    P=8.974 D=4.594  ok       bounce= 10.2% os=  8.1% final= 1.00 ss_err=  0.3%
+    P=8.974 D=5.972  ok       bounce=  4.1% os=  2.2% final= 1.00 ss_err=  0.3%
+    P=8.974 D=7.763  ok       bounce=  0.7% os=  0.7% final= 1.00 ss_err=  0.3%
   [full_130kt] course: step 6, raise I until the setpoint is reached without overshoot
-    I=0  ok       bounce=  1.0% os=  0.8% final= 1.00 ss_err=  0.3%
-    already at the setpoint with I=0 (ok       bounce=  1.0% os=  0.8% final= 1.00 ss_err=  0.3%): I = 0
-  [full_130kt] course: kp=7.692 kd=5.119 ki=0
+    I=0  ok       bounce=  0.7% os=  0.7% final= 1.00 ss_err=  0.3%
+    already at the setpoint with I=0 (ok       bounce=  0.7% os=  0.7% final= 1.00 ss_err=  0.3%): I = 0
+  [full_130kt] course: kp=8.974 kd=7.763 ki=0
 == validating pitch at 1 x the procedure gains
-  validate pitch  clean_250kt  PASS  ok       bounce=  0.3% os=  0.0% final= 0.98 ss_err=  1.9%
-  validate pitch  clean_205kt  PASS  ok       bounce=  0.1% os=  1.5% final= 0.95 ss_err=  5.0%
-  validate pitch  conf1_160kt  PASS  ok       bounce=  0.9% os=  1.5% final= 0.93 ss_err=  7.5%  (tracking: steady error 0.15 deg)
-  validate pitch  conf2_145kt  PASS  ok       bounce=  0.0% os=  3.4% final= 1.02 ss_err=  1.6%
-  validate pitch  full_130kt   PASS  ok       bounce=  0.0% os= 25.1% final= 1.21 ss_err= 21.4%  (tracking: steady error 0.43 deg)
-  validate pitch  clean_230kt  PASS  ok       bounce=  0.3% os=  1.0% final= 0.97 ss_err=  3.3%
-  validate pitch  clean_180kt  PASS  ok       bounce=  0.8% os=  0.1% final= 0.87 ss_err= 13.1%  (tracking: steady error 0.26 deg)
-  validate pitch  conf1_185kt  PASS  ok       bounce=  0.0% os=  4.0% final= 1.02 ss_err=  2.4%
-  validate pitch  conf3_140kt  PASS  ok       bounce=  0.0% os=  8.3% final= 1.07 ss_err=  7.3%  (tracking: steady error 0.15 deg)
+  validate pitch  clean_250kt  PASS  ok       bounce=  0.2% os=  1.6% final= 0.98 ss_err=  1.9%
+  validate pitch  clean_205kt  PASS  ok       bounce=  0.1% os=  1.5% final= 0.92 ss_err=  8.0%  (tracking: steady error 0.16 deg)
+  validate pitch  conf1_160kt  PASS  ok       bounce=  9.0% os=  1.4% final= 0.95 ss_err=  5.2%  (tracking: steady error 0.10 deg)
+  validate pitch  conf2_145kt  PASS  ok       bounce=  3.9% os=  3.4% final= 0.99 ss_err=  1.0%
+  validate pitch  full_130kt   PASS  ok       bounce=  6.5% os= 26.2% final= 1.19 ss_err= 19.4%  (tracking: steady error 0.39 deg)
+  validate pitch  clean_230kt  PASS  ok       bounce=  0.3% os=  1.9% final= 0.95 ss_err=  5.0%  (tracking: steady error 0.10 deg)
+  validate pitch  clean_180kt  PASS  ok       bounce=  0.5% os=  0.5% final= 0.89 ss_err= 11.1%  (tracking: steady error 0.22 deg)
+  validate pitch  conf1_185kt  PASS  ok       bounce=  2.4% os=  4.4% final= 1.00 ss_err=  0.2%
+  validate pitch  conf3_140kt  PASS  ok       bounce=  2.0% os=  8.2% final= 1.06 ss_err=  5.5%  (tracking: steady error 0.11 deg)
+  validate pitch  clean_160kt  PASS  ok       bounce=  1.6% os=  2.1% final= 0.86 ss_err= 14.1%  (tracking: steady error 0.28 deg)
+  validate pitch  conf1_215kt  PASS  ok       bounce=  0.0% os=  9.2% final= 1.04 ss_err=  3.9%
 == validating roll at 1 x the procedure gains
   validate roll   clean_250kt  PASS  ok       bounce=  0.0% os=  0.0% final= 1.00 ss_err=  0.3%
   validate roll   clean_205kt  PASS  ok       bounce=  0.3% os=  0.0% final= 1.00 ss_err=  0.4%
@@ -914,26 +932,32 @@
   validate roll   clean_180kt  PASS  ok       bounce=  0.3% os=  0.0% final= 1.00 ss_err=  0.4%
   validate roll   conf1_185kt  PASS  ok       bounce=  0.2% os=  0.1% final= 1.00 ss_err=  0.1%
   validate roll   conf3_140kt  PASS  ok       bounce=  0.4% os=  0.4% final= 1.00 ss_err=  0.1%
+  validate roll   clean_160kt  PASS  ok       bounce=  0.4% os=  0.0% final= 1.00 ss_err=  0.3%
+  validate roll   conf1_215kt  PASS  ok       bounce=  0.3% os=  0.2% final= 1.00 ss_err=  0.1%
 == validating course at 1 x the procedure gains
-  validate course clean_250kt  PASS  ok       bounce=  1.7% os=  2.0% final= 1.00 ss_err=  0.3%
-  validate course clean_205kt  PASS  ok       bounce=  0.3% os=  0.4% final= 1.00 ss_err=  0.3%
-  validate course conf1_160kt  PASS  ok       bounce=  1.0% os=  0.4% final= 1.00 ss_err=  0.3%
-  validate course conf2_145kt  PASS  ok       bounce=  0.1% os=  0.3% final= 1.00 ss_err=  0.3%
-  validate course full_130kt   PASS  ok       bounce=  1.0% os=  0.8% final= 1.00 ss_err=  0.3%
-  validate course clean_230kt  PASS  ok       bounce=  0.7% os=  1.0% final= 1.00 ss_err=  0.3%
-  validate course clean_180kt  PASS  ok       bounce=  0.7% os=  0.4% final= 1.00 ss_err=  0.3%
+  validate course clean_250kt  PASS  ok       bounce=  0.1% os=  0.3% final= 1.00 ss_err=  0.3%
+  validate course clean_205kt  PASS  ok       bounce=  0.6% os=  0.5% final= 1.00 ss_err=  0.3%
+  validate course conf1_160kt  PASS  ok       bounce=  1.3% os=  0.3% final= 1.00 ss_err=  0.3%
+  validate course conf2_145kt  PASS  ok       bounce=  1.3% os=  0.5% final= 1.00 ss_err=  0.3%
+  validate course full_130kt   PASS  ok       bounce=  0.7% os=  0.7% final= 1.00 ss_err=  0.3%
+  validate course clean_230kt  PASS  ok       bounce=  0.1% os=  0.3% final= 1.00 ss_err=  0.3%
+  validate course clean_180kt  PASS  ok       bounce=  1.0% os=  0.5% final= 1.00 ss_err=  0.3%
   validate course conf1_185kt  PASS  ok       bounce=  0.0% os=  0.3% final= 1.00 ss_err=  0.3%
-  validate course conf3_140kt  PASS  ok       bounce=  0.2% os=  0.4% final= 1.00 ss_err=  0.3%
+  validate course conf3_140kt  PASS  ok       bounce=  0.6% os=  0.4% final= 1.00 ss_err=  0.3%
+  validate course clean_160kt  PASS  ok       bounce=  2.8% os=  2.0% final= 1.00 ss_err=  0.3%
+  validate course conf1_215kt  PASS  ok       bounce=  0.0% os=  0.3% final= 1.00 ss_err=  0.3%
 == final validation, all loops, all conditions
-  validate pitch  clean_250kt  PASS  ok       bounce=  0.3% os=  0.0% final= 0.98 ss_err=  1.9%
-  validate pitch  clean_205kt  PASS  ok       bounce=  0.1% os=  1.5% final= 0.95 ss_err=  5.0%
-  validate pitch  conf1_160kt  PASS  ok       bounce=  0.9% os=  1.5% final= 0.93 ss_err=  7.5%  (tracking: steady error 0.15 deg)
-  validate pitch  conf2_145kt  PASS  ok       bounce=  0.0% os=  3.4% final= 1.02 ss_err=  1.6%
-  validate pitch  full_130kt   PASS  ok       bounce=  0.0% os= 25.1% final= 1.21 ss_err= 21.4%  (tracking: steady error 0.43 deg)
-  validate pitch  clean_230kt  PASS  ok       bounce=  0.3% os=  1.0% final= 0.97 ss_err=  3.3%
-  validate pitch  clean_180kt  PASS  ok       bounce=  0.8% os=  0.1% final= 0.87 ss_err= 13.1%  (tracking: steady error 0.26 deg)
-  validate pitch  conf1_185kt  PASS  ok       bounce=  0.0% os=  4.0% final= 1.02 ss_err=  2.4%
-  validate pitch  conf3_140kt  PASS  ok       bounce=  0.0% os=  8.3% final= 1.07 ss_err=  7.3%  (tracking: steady error 0.15 deg)
+  validate pitch  clean_250kt  PASS  ok       bounce=  0.2% os=  1.6% final= 0.98 ss_err=  1.9%
+  validate pitch  clean_205kt  PASS  ok       bounce=  0.1% os=  1.5% final= 0.92 ss_err=  8.0%  (tracking: steady error 0.16 deg)
+  validate pitch  conf1_160kt  PASS  ok       bounce=  9.0% os=  1.4% final= 0.95 ss_err=  5.2%  (tracking: steady error 0.10 deg)
+  validate pitch  conf2_145kt  PASS  ok       bounce=  3.9% os=  3.4% final= 0.99 ss_err=  1.0%
+  validate pitch  full_130kt   PASS  ok       bounce=  6.5% os= 26.2% final= 1.19 ss_err= 19.4%  (tracking: steady error 0.39 deg)
+  validate pitch  clean_230kt  PASS  ok       bounce=  0.3% os=  1.9% final= 0.95 ss_err=  5.0%  (tracking: steady error 0.10 deg)
+  validate pitch  clean_180kt  PASS  ok       bounce=  0.5% os=  0.5% final= 0.89 ss_err= 11.1%  (tracking: steady error 0.22 deg)
+  validate pitch  conf1_185kt  PASS  ok       bounce=  2.4% os=  4.4% final= 1.00 ss_err=  0.2%
+  validate pitch  conf3_140kt  PASS  ok       bounce=  2.0% os=  8.2% final= 1.06 ss_err=  5.5%  (tracking: steady error 0.11 deg)
+  validate pitch  clean_160kt  PASS  ok       bounce=  1.6% os=  2.1% final= 0.86 ss_err= 14.1%  (tracking: steady error 0.28 deg)
+  validate pitch  conf1_215kt  PASS  ok       bounce=  0.0% os=  9.2% final= 1.04 ss_err=  3.9%
   validate roll   clean_250kt  PASS  ok       bounce=  0.0% os=  0.0% final= 1.00 ss_err=  0.3%
   validate roll   clean_205kt  PASS  ok       bounce=  0.3% os=  0.0% final= 1.00 ss_err=  0.4%
   validate roll   conf1_160kt  PASS  ok       bounce=  0.4% os=  0.3% final= 1.00 ss_err=  0.1%
@@ -943,13 +967,17 @@
   validate roll   clean_180kt  PASS  ok       bounce=  0.3% os=  0.0% final= 1.00 ss_err=  0.4%
   validate roll   conf1_185kt  PASS  ok       bounce=  0.2% os=  0.1% final= 1.00 ss_err=  0.1%
   validate roll   conf3_140kt  PASS  ok       bounce=  0.4% os=  0.4% final= 1.00 ss_err=  0.1%
-  validate course clean_250kt  PASS  ok       bounce=  1.7% os=  2.0% final= 1.00 ss_err=  0.3%
-  validate course clean_205kt  PASS  ok       bounce=  0.3% os=  0.4% final= 1.00 ss_err=  0.3%
-  validate course conf1_160kt  PASS  ok       bounce=  1.0% os=  0.4% final= 1.00 ss_err=  0.3%
-  validate course conf2_145kt  PASS  ok       bounce=  0.1% os=  0.3% final= 1.00 ss_err=  0.3%
-  validate course full_130kt   PASS  ok       bounce=  1.0% os=  0.8% final= 1.00 ss_err=  0.3%
-  validate course clean_230kt  PASS  ok       bounce=  0.7% os=  1.0% final= 1.00 ss_err=  0.3%
-  validate course clean_180kt  PASS  ok       bounce=  0.7% os=  0.4% final= 1.00 ss_err=  0.3%
+  validate roll   clean_160kt  PASS  ok       bounce=  0.4% os=  0.0% final= 1.00 ss_err=  0.3%
+  validate roll   conf1_215kt  PASS  ok       bounce=  0.3% os=  0.2% final= 1.00 ss_err=  0.1%
+  validate course clean_250kt  PASS  ok       bounce=  0.1% os=  0.3% final= 1.00 ss_err=  0.3%
+  validate course clean_205kt  PASS  ok       bounce=  0.6% os=  0.5% final= 1.00 ss_err=  0.3%
+  validate course conf1_160kt  PASS  ok       bounce=  1.3% os=  0.3% final= 1.00 ss_err=  0.3%
+  validate course conf2_145kt  PASS  ok       bounce=  1.3% os=  0.5% final= 1.00 ss_err=  0.3%
+  validate course full_130kt   PASS  ok       bounce=  0.7% os=  0.7% final= 1.00 ss_err=  0.3%
+  validate course clean_230kt  PASS  ok       bounce=  0.1% os=  0.3% final= 1.00 ss_err=  0.3%
+  validate course clean_180kt  PASS  ok       bounce=  1.0% os=  0.5% final= 1.00 ss_err=  0.3%
   validate course conf1_185kt  PASS  ok       bounce=  0.0% os=  0.3% final= 1.00 ss_err=  0.3%
-  validate course conf3_140kt  PASS  ok       bounce=  0.2% os=  0.4% final= 1.00 ss_err=  0.3%
-wrote rl_utils\envs\common\autopilot_gains.yaml (837 sim runs, 34 s); all validation passed: True
+  validate course conf3_140kt  PASS  ok       bounce=  0.6% os=  0.4% final= 1.00 ss_err=  0.3%
+  validate course clean_160kt  PASS  ok       bounce=  2.8% os=  2.0% final= 1.00 ss_err=  0.3%
+  validate course conf1_215kt  PASS  ok       bounce=  0.0% os=  0.3% final= 1.00 ss_err=  0.3%
+wrote rl_utils\envs\common\autopilot_gains.yaml (866 sim runs, 61 s); all validation passed: True

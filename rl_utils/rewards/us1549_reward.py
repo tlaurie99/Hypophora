@@ -504,7 +504,7 @@ def _ideal_air_ri(tpl: dict, t: float) -> dict:
     ri = dict(tpl)
     ri.update(time_s=t, touchdown=False, on_ground=False, outcome=None, outcome_reason=None, terminal_info=None,
               aoa_deg=5.5, roll_deg=0.0, nz_g=1.0, airspeed_kcas=205.0, roll_rate_dps=0.0, pitch_rate_dps=0.0, sideslip_deg=0.0,
-              flap_lever=0, action_delta=[0.0, 0.0, 0.0], td_sink_rate_fpm=None, td_roll_deg=None, td_pitch_deg=None,
+              flap_lever=0, action_delta=[0.0, 0.0, 0.0, 0.0], td_sink_rate_fpm=None, td_roll_deg=None, td_pitch_deg=None,
               td_airspeed_kcas=None, td_in_water_region=None, td_runway=None, td_lateral_m=None)
     return ri
 
@@ -697,7 +697,7 @@ def _worst_case_flow_checks(spec: dict, tpl_by_variant: dict) -> list[str]:
             rs.reset(_ideal_air_ri(tpl, 0.0))
             ri = _ideal_air_ri(tpl, 1.0)
             ri.update(aoa_deg=ri["alpha_max_deg"] + 5.0, roll_deg=70.0, nz_g=3.5, airspeed_kcas=370.0, roll_rate_dps=90.0,
-                      pitch_rate_dps=40.0, sideslip_deg=25.0, action_delta=[2.0, 2.0, 0.0])
+                      pitch_rate_dps=40.0, sideslip_deg=25.0, action_delta=[2.0, 2.0, 0.0, 2.0])
             _, parts = rs.step(ri)
             flow = sum(v for k, v in parts.items() if rs_term_type(rs, k) in ("penalty", "bonus"))
             if flow < -1e-12:

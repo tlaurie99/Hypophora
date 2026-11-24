@@ -133,7 +133,19 @@ class Servo:
         return self.x
 
 
+_GAINS_CACHE: dict = {}
+
+
 def load_tuned_gains(path: Path = GAINS_FILE) -> dict | None:
+    """Read once per process (review B3: it was re-read at every env reset -- ~23 ms -- and a re-tune during training
+    would silently change the gains of running workers; the training code hash covers this file instead)."""
+    key = str(path)
+    if key not in _GAINS_CACHE:
+        _GAINS_CACHE[key] = _read_gains(path)
+    return _GAINS_CACHE[key]
+
+
+def _read_gains(path: Path) -> dict | None:
     if not path.exists():
         return None
     d = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -171,7 +183,8 @@ class AutopilotParams:
     zeta_pitch: float = 0.8
     W_pitch_int: float = 6.0        # pitch integrator zero at wn_pitch / 6
     # limits and setpoint shaping [A]
-    course_bank_limit_deg: float = 30.0   # course-loop output limit (mavsim: 30 deg)
+    course_bank_limit_deg: float = 35.0   # course-loop output limit (mavsim: 30 deg). 35: the env's route arcs
+                                          # (WP_TURN_RADIUS_M 1600 m) need ~35 deg bank at 205 KCAS (review fix)
     bank_limit_deg: float = 40.0          # after adding the feed-forward
     theta_rate_limit_dps: float = 3.0
     phi_rate_limit_dps: float = 10.0
@@ -205,6 +218,7 @@ class Autopilot:
         self.cmd = dict(theta_c_deg=0.0, chi_c_deg=0.0, phi_c_deg=0.0, phi_ff_deg=0.0, theta_c_eff_deg=0.0,
                         course_err_deg=0.0, delta_a_rad=0.0, delta_e_rad=0.0)
         self.gains: dict[str, float] = {}
+        self._sched_src, self._sched = None, None
 
     # ------------------------------------------------------------------------------------------------
     def alpha_max_deg(self, flap_deg: float) -> float:
@@ -217,7 +231,11 @@ class Autopilot:
         if elevator_cmd_norm is None:
             elevator_cmd_norm = s["fcs/elevator-cmd-norm"]
         de = self._elev_cmd_to_rad(elevator_cmd_norm)
-        self.pitch_from_elevator.reset(de)
+        # bumpless: preset the integrator so the WHOLE PID output equals the present elevator for a "hold" setpoint
+        # (u = I - kd*q with e = 0), not just the integrator (review fix: the D term on the existing pitch rate
+        # stepped the elevator ~1.8 deg in the first 0.1 s)
+        kd = self.design_gains()["pitch_kd"]
+        self.pitch_from_elevator.reset(de + kd * s["velocities/q-rad_sec"])
         self.elevator_servo.x = de
         ail = s["fcs/aileron-cmd-norm"]
         self.aileron_servo.x = ail * (self.p.aileron_rad_per_cmd_pos if ail >= 0 else self.p.aileron_rad_per_cmd_neg)
@@ -276,10 +294,14 @@ class Autopilot:
         t = p.tuned
         if "schedule" in t:
             # gain schedule: each loop tuned at several flight conditions, linear in qbar between them (clamped)
-            pts = sorted(t["schedule"], key=lambda r: r["qbar_psf"])
+            if self._sched_src is not t:                       # sort once per schedule, not every tick
+                pts = sorted(t["schedule"], key=lambda r: r["qbar_psf"])
+                self._sched = (np.array([r["qbar_psf"] for r in pts]),
+                               {k: np.array([r[k] for r in pts]) for k in GAIN_KEYS})
+                self._sched_src = t
+            xs, cols = self._sched
             q = self.sim["aero/qbar-psf"]
-            xs = [r["qbar_psf"] for r in pts]
-            g = {k: float(np.interp(q, xs, [r[k] for r in pts])) for k in GAIN_KEYS}
+            g = {k: float(np.interp(q, xs, cols[k])) for k in GAIN_KEYS}
             g["sched_qbar_psf"] = q
         else:
             g = {k: float(t[k]) for k in GAIN_KEYS}          # fixed (unscheduled) gains -- the tuner's candidates

@@ -243,6 +243,7 @@ def _code_hash(episode: str) -> str:
              ROOT / "scenario" / episode / "scenario.yaml", ROOT / "scenario" / episode / "ground_truth.parquet"]
     files += sorted((ROOT / "scenario" / episode / "variants").glob("*.yaml"))
     files += sorted((ROOT / "rl_utils" / "envs" / "common").glob("*.py"))
+    files += sorted((ROOT / "rl_utils" / "envs" / "common").glob("*.yaml"))   # review B3: autopilot_gains.yaml = the plant
     files += sorted((ROOT / "simulator" / "plane_type").rglob("*.xml")) + sorted((ROOT / "simulator" / "plane_type").glob("*.py"))
     files = [f for f in files if f.exists()]
     h = hashlib.sha256()

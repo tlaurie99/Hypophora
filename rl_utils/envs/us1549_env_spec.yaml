@@ -32,7 +32,7 @@ autopilot:   # branch pid-autopilot (common/autopilot.py)
   design: "Beard & McLain, Small Unmanned Aircraft, ch. 6 (successive loop closure) structure; blocks after byu-magicc/mavsim_public (PID with rate feedback, trapezoidal integrator, mavsim back-calculation anti-windup)"
   loops:
     roll_from_aileron: "PID: delta_a = kp (phi_c - phi) + ki int e - kd p"
-    course_from_roll: "PID on ground-track error (wrapped), rate = g tan(phi)/Vg: phi_c = kp e + ki int e - kd chi_dot (+ phi_ff); output +-30 deg"
+    course_from_roll: "PID on ground-track error (wrapped), rate = g tan(phi)/Vg: phi_c = kp e + ki int e - kd chi_dot (+ phi_ff); output +-35 deg (route arcs R 1600 m need ~35 deg at 205 KCAS). The P term largely cancels a constant phi_ff on a straight course: phi_ff acts as turn anticipation / course trim (B&M), not a bank hold"
     pitch_from_elevator: "PID: delta_e = kp (theta_c - theta) + ki int e - kd q"
     yaw: "aircraft file yaw damper (r and beta feedback, gated off with weight on wheels); rudder command 0"
   servos: "[A] first-order lag 0.06 s + rate limit (elevator 30 deg/s, aileron 40 deg/s) between the PID output and fcs/*-cmd-norm (the aircraft file moves surfaces instantly)"
@@ -40,7 +40,7 @@ autopilot:   # branch pid-autopilot (common/autopilot.py)
   gain_fallback: "AutopilotParams(gain_source='bm_design'): B&M formulas from the aircraft-file derivatives (Clp, Clda, Cmq+Cmadot, Cmalpha, CmDe), used by the tuner to trim before each step"
   tracking_note: "pitch keeps a small steady error while the speed is still changing after a pitch change (0.15-0.43 deg after 22 s at CONF1/FULL/180 kt in the tuner; ~0.5 deg in a sustained 20-30 deg banked descent): the step-6 I trade-off"
   envelope: "[A] theta_c slew 3 deg/s, phi_c slew 10 deg/s, |phi_c| <= 40 deg, theta_c <= theta - alpha + alpha_max(flap) (alpha_max = 13 + 0.03 flap + 3 deg, the FBW's value)"
-  hand_over: "bumpless: elevator integrator and servo = the FBW's elevator at take-over, course integrator = current bank"
+  hand_over: "bumpless: elevator servo = the FBW's elevator and the pitch integrator preset so the whole PID output equals it (incl. the D term on the present pitch rate); phi slew starts at the current bank; course integrator 0 (review fix: a preset bank was a permanent bias with course ki = 0); the 0.3 s reaction-delay FIFO carries SETPOINTS and starts as hold (current pitch, current track)"
   not_autopilot: "the replayed decision-delay window (delay35, real crew's sidestick through the FBW) and the ground roll after touchdown use the FBW layer"
   state_keys: [ap_active, ap_theta_cmd_deg, ap_theta_cmd_eff_deg, ap_course_cmd_deg, ap_course_err_deg, ap_phi_ff_deg, ap_phi_cmd_deg, ap_alpha_limited]
 
@@ -69,7 +69,7 @@ action_space:   # branch pid-autopilot: the agent commands autopilot SETPOINTS; 
   control_mode: autopilot          # Env(control_mode="sidestick") keeps the old [stick pitch, stick roll, flaps, unused] FBW interface (regression tests, scripted pilots)
   components:
     - {name: pitch_setpoint, unit: "-1 .. +1 -> theta_c -15 .. +15 deg", meaning: "pitch-attitude command (AP_PITCH_RANGE_DEG); PID pitch_from_elevator; slew-limited 3 deg/s; capped so alpha <= alpha_max(flap)"}
-    - {name: course_setpoint, unit: "-1 .. +1 -> leg course -90 .. +90 deg", meaning: "ground-track command relative to the current route leg (AP_COURSE_RANGE_DEG); 0 = fly parallel to the leg; PI course_from_roll -> bank command (<= 30 deg)"}
+    - {name: course_setpoint, unit: "-1 .. +1 -> leg course -90 .. +90 deg", meaning: "ground-track command relative to the route direction at the aircraft (Route.course_ref_deg: tangent interpolated along the current leg, continuous at waypoints; AP_COURSE_RANGE_DEG); 0 = follow the route; course_from_roll -> bank command (<= 35 deg)"}
     - {name: flaps_lever_rate, unit: "-", meaning: "> +0.5 = one detent more flap (0,1,2,3,FULL), < -0.5 = one detent less; else hold; max one detent per 1 s"}
     - {name: roll_feedforward, unit: "-1 .. +1 -> -30 .. +30 deg", meaning: "bank added to the course loop's command (B&M phi_feedforward); total bank command limited to 40 deg, slew 10 deg/s"}
   automated: [apu_start, ditching_switch, gear, ground_spoilers, brakes, nosewheel_steering]
@@ -77,10 +77,10 @@ action_space:   # branch pid-autopilot: the agent commands autopilot SETPOINTS; 
 
 observation_space:
   type: Box
-  shape: [100]
+  shape: [101]
   dtype: float32
   note: "Out-of-range values are clipped. Noise (fairness != nodelay) is applied to airspeed_kcas (sigma 2 kt) and altitude_msl_ft / altitude_agl_ft (sigma 20 ft), and to the history channels."
-  core:        # first 29 entries, in order
+  core:        # first 30 entries, in order
     - {name: airspeed_kcas, unit: "kt", low: 0.0, high: 450.0}
     - {name: altitude_msl_ft, unit: "ft", low: -500.0, high: 6000.0}
     - {name: altitude_agl_ft, unit: "ft", low: -500.0, high: 6000.0}
@@ -110,6 +110,7 @@ observation_space:
     - {name: last_action_course, unit: "-", low: -1.0, high: 1.0}
     - {name: last_action_flaps, unit: "-", low: -1.0, high: 1.0}
     - {name: last_action_roll_ff, unit: "-", low: -1.0, high: 1.0}
+    - {name: ap_course_ref_err_deg, unit: "deg", low: -180.0, high: 180.0}   # autopilot course reference (route direction at the aircraft) minus own track
   # NOTE: flight_path_deg, aoa_deg, ... are listed in code order; the core list above is regenerated by the test
   # and compared name-by-name, so keep it in sync with CORE_OBS.
   targets:     # 4 slots x 5 features, names target{k}_{feature}; slot order = variant runway order (hudson: slot 0 = Sully's touchdown aim point)
