@@ -223,6 +223,7 @@ class Us1549Env(gym.Env):
         scenario_root: str | Path | None = None,
         aircraft: str = "A320_us1549",
         control_mode: str = "autopilot",
+        autopilot_params: AutopilotParams | None = None,
     ):
         super().__init__()
         self.variant_name = variant
@@ -237,6 +238,7 @@ class Us1549Env(gym.Env):
         if control_mode not in CONTROL_MODES:
             raise ValueError(f"control_mode={control_mode!r}: expected one of {CONTROL_MODES}")
         self.control_mode = control_mode
+        self.autopilot_params = autopilot_params        # None -> AutopilotParams() (tuned gains) at every reset
         self._pending_seed = seed
 
         self.scn, self.var, self.scn_dir = load_scenario(EPISODE, variant, scenario_root)
@@ -351,7 +353,8 @@ class Us1549Env(gym.Env):
         apply_failures(self.sim, self.failures)
         self.fbw = SidestickNormalLaw(self.sim, NormalLawParams())
         self.fbw.initialise()
-        self.ap = Autopilot(self.sim, AutopilotParams())
+        self.ap = Autopilot(self.sim, self.autopilot_params or AutopilotParams(
+            gain_source="tuned" if self.control_mode == "autopilot" else "bm_design"))
         self.ap_cmd: tuple[float, float, float] | None = None
 
         self.delay = ActionDelay(self.hf.reaction_delay_s, self.control_dt, np.zeros(N_ACTIONS))

@@ -29,15 +29,18 @@ aircraft:
     - "Runway rollout is automated and IDEALISED (review round 3, T1, 2026-11-22): after a touchdown that passes every gate the rollout tracks the centreline and decelerates at 3.0 m/s^2 [A] (~A320 autobrake MED, no reversers); stopping point vs runway end decides stopped_on_runway vs overrun (exit speed and distance past the end computed kinematically). JSBSim's braked-tyre model lost cornering grip and skidded every crosswind rollout off the side, which is not what the experiment tests. The yaw damper is also gated off on the ground. EMAS and runway deck-over-water are not modelled."
 
 autopilot:   # branch pid-autopilot (common/autopilot.py)
-  design: "Beard & McLain, Small Unmanned Aircraft, ch. 6 (successive loop closure); building blocks after byu-magicc/mavsim_public (PD with rate, PI with trapezoidal integrator + back-calculation anti-windup)"
+  design: "Beard & McLain, Small Unmanned Aircraft, ch. 6 (successive loop closure) structure; blocks after byu-magicc/mavsim_public (PID with rate feedback, trapezoidal integrator, mavsim back-calculation anti-windup)"
   loops:
-    roll_from_aileron: "PD with rate: delta_a = kp_phi (phi_c - phi) - kd_phi p; kp = wn^2/a_phi2, kd = (2 zeta wn - a_phi1)/a_phi2; wn 1.2 rad/s, zeta 0.707"
-    course_from_roll: "PI on ground-track error (wrapped): phi_c = kp_chi e + ki_chi int e (+ phi_ff); wn_chi = wn_phi/8, zeta 0.9, kp = 2 zeta wn Vg/g, ki = wn^2 Vg/g; output +-30 deg"
-    pitch_from_elevator: "PID with rate: delta_e = kp (theta_c - theta) + ki int e - kd q; kp = (wn^2 - a_th2)/a_th3, kd = (2 zeta wn - a_th1)/a_th3, ki = kp wn/6; wn 3 rad/s, zeta 0.8. Integrator added (B&M's PD has K_theta_DC < 1 and relies on the altitude loop)"
+    roll_from_aileron: "PID: delta_a = kp (phi_c - phi) + ki int e - kd p"
+    course_from_roll: "PID on ground-track error (wrapped), rate = g tan(phi)/Vg: phi_c = kp e + ki int e - kd chi_dot (+ phi_ff); output +-30 deg"
+    pitch_from_elevator: "PID: delta_e = kp (theta_c - theta) + ki int e - kd q"
     yaw: "aircraft file yaw damper (r and beta feedback, gated off with weight on wheels); rudder command 0"
-  gain_schedule: "a_phi*, a_theta* from the aircraft-file derivatives (Clp, Clda, Cmq+Cmadot, Cmalpha, CmDe), geometry and inertia, recomputed every 60 Hz tick from qbar and V"
+  servos: "[A] first-order lag 0.06 s + rate limit (elevator 30 deg/s, aileron 40 deg/s) between the PID output and fcs/*-cmd-norm (the aircraft file moves surfaces instantly)"
+  gains: "autopilot_gains.yaml, written by tools/tune_autopilot.py: empirical tuning (robotics.stackexchange.com/q/167 accepted answer: P to steady oscillation, D until gone, repeat until D cannot stop it, keep last stable P/D, I to the setpoint without overshoot) at clean 250/205 kt, CONF1 160, CONF2 145, FULL 130 kt, cascade pitch -> roll -> course; small steps with P capped at the loop's linear range; validated at those + 4 in-between conditions; each gain interpolated linearly in qbar"
+  gain_fallback: "AutopilotParams(gain_source='bm_design'): B&M formulas from the aircraft-file derivatives (Clp, Clda, Cmq+Cmadot, Cmalpha, CmDe), used by the tuner to trim before each step"
+  tracking_note: "pitch keeps a small steady error while the speed is still changing after a pitch change (0.15-0.43 deg after 22 s at CONF1/FULL/180 kt in the tuner; ~0.5 deg in a sustained 20-30 deg banked descent): the step-6 I trade-off"
   envelope: "[A] theta_c slew 3 deg/s, phi_c slew 10 deg/s, |phi_c| <= 40 deg, theta_c <= theta - alpha + alpha_max(flap) (alpha_max = 13 + 0.03 flap + 3 deg, the FBW's value)"
-  hand_over: "bumpless: elevator integrator = the FBW's elevator at take-over, course integrator = current bank"
+  hand_over: "bumpless: elevator integrator and servo = the FBW's elevator at take-over, course integrator = current bank"
   not_autopilot: "the replayed decision-delay window (delay35, real crew's sidestick through the FBW) and the ground roll after touchdown use the FBW layer"
   state_keys: [ap_active, ap_theta_cmd_deg, ap_theta_cmd_eff_deg, ap_course_cmd_deg, ap_course_err_deg, ap_phi_ff_deg, ap_phi_cmd_deg, ap_alpha_limited]
 

@@ -8,7 +8,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from rl_utils.envs.common.autopilot import AutopilotParams, PIControl, wrap_pi
+import yaml
+
+from rl_utils.envs.common.autopilot import GAINS_FILE, AutopilotParams, PIControl, wrap_pi
 from rl_utils.envs.us1549_env import AP_COURSE_RANGE_DEG, AP_PITCH_RANGE_DEG, AP_ROLL_FF_RANGE_DEG, Env
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,13 +30,16 @@ def test_design_derivatives_match_aircraft_file():
         assert getattr(p, name) == pytest.approx(_coef(name)), name
 
 
-def test_pi_anti_windup_keeps_output_at_limit():
+def test_pi_anti_windup_bounds_the_integrator_and_recovers_fast():
+    """mavsim back-calculation: windup is bounded (equilibrium ki*e = u - u_sat), not 0.1/step for ever."""
     pi = PIControl(-1.0, 1.0)
-    for _ in range(500):
+    for _ in range(500):                                  # 5 s saturated; without anti-windup the integrator would be 50
         u = pi.update(10.0, kp=0.1, ki=1.0, ts=0.01)
-    assert u == 1.0 and pi.integrator <= 1.0 + 1e-9
-    u = pi.update(-0.5, kp=0.1, ki=1.0, ts=0.01)        # error reverses: output leaves the limit at once
-    assert u < 1.0
+    assert u == 1.0 and pi.integrator < 10.5
+    for k in range(1, 300):                               # error reverses: the output leaves the limit within ~1 s
+        if pi.update(-10.0, kp=0.1, ki=1.0, ts=0.01) < 1.0:
+            break
+    assert k * 0.01 < 1.0, k
 
 
 def _fly(env, theta_deg, course_rel_deg, seconds, roll_ff_deg=0.0):
@@ -48,14 +53,31 @@ def _fly(env, theta_deg, course_rel_deg, seconds, roll_ff_deg=0.0):
     return rows
 
 
-def test_gains_have_bm_signs_and_pitch_loop_is_stable():
+def test_bm_design_gains_have_bm_signs():
     env = Env("hudson", "nodelay", seed=0, eval_mode=True)
     env.reset()
-    g = env.ap.design_gains()
+    g = env.ap.bm_design_gains()
     assert g["a_phi1"] > 0 and g["a_phi2"] > 0 and g["roll_kp"] > 0
     assert g["a_theta3"] < 0 and g["pitch_kp"] < 0 and g["pitch_kd"] < 0      # TE-down elevator = nose down
     assert g["course_kp"] > 0 and g["course_ki"] > 0
     assert 0.0 < g["K_theta_DC"] < 1.0
+
+
+def test_tuned_schedule_is_validated_and_has_consistent_signs():
+    d = yaml.safe_load(GAINS_FILE.read_text())
+    assert d["all_passed"] is True                     # tools/tune_autopilot.py validation (stability/damping)
+    sched = d["gains"]["schedule"]
+    assert len(sched) >= 3
+    for r in sched:
+        assert r["roll_kp"] > 0 and r["roll_kd"] >= 0
+        assert r["pitch_kp"] < 0 and r["pitch_kd"] <= 0 and r["pitch_ki"] <= 0      # TE-down elevator = nose down
+        assert r["course_kp"] > 0 and r["course_kd"] >= 0
+    env = Env("hudson", "nodelay", seed=0, eval_mode=True)
+    env.reset()
+    g = env.ap.design_gains()                          # interpolated in qbar between the tuned points
+    qs = sorted(r["qbar_psf"] for r in sched)
+    assert qs[0] <= g["sched_qbar_psf"] <= qs[-1]
+    assert min(r["pitch_kp"] for r in sched) <= g["pitch_kp"] <= max(r["pitch_kp"] for r in sched)
 
 
 def test_pitch_and_course_setpoints_are_tracked():
