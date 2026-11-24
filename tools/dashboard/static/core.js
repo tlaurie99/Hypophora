@@ -91,10 +91,13 @@
     const t = ctx.tooltip, el = tooltipEl();
     if (!t || t.opacity === 0) { el.style.display = "none"; return; }
     const title = (t.title || []).join(" ");
-    const rows = (t.dataPoints || []).filter((p) => p.raw != null && (p.parsed.y != null)).map((p) => {
-      const ds = p.dataset;
-      const sw = ds.borderColor && typeof ds.borderColor === "string" ? ds.borderColor : ds.backgroundColor;
-      const val = ds.tooltipFormat ? ds.tooltipFormat(p.parsed.y, p) : fmt.num(p.parsed.y, Math.abs(p.parsed.y) >= 100 ? 0 : 3);
+    // value axis: y normally, x on horizontal bars (indexAxis "y"), where parsed.y is the category index
+    const vAx = ctx.chart.options.indexAxis === "y" ? "x" : "y";
+    const rows = (t.dataPoints || []).filter((p) => p.raw != null && (p.parsed[vAx] != null)).map((p) => {
+      const ds = p.dataset, v = p.parsed[vAx];
+      const isBar = (ds.type || ctx.chart.config.type) === "bar";   // bar borders are the surface-coloured gaps
+      const sw = !isBar && ds.borderColor && typeof ds.borderColor === "string" ? ds.borderColor : ds.backgroundColor;
+      const val = ds.tooltipFormat ? ds.tooltipFormat(v, p) : fmt.num(v, Math.abs(v) >= 100 ? 0 : 3);
       return `<div class="row"><span class="k"><span style="width:8px;height:8px;border-radius:2px;background:${sw}"></span>${fmt.esc(ds.label)}</span><span class="v">${val}</span></div>`;
     });
     if (!rows.length) { el.style.display = "none"; return; }
