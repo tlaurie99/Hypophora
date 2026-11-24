@@ -103,16 +103,19 @@ def main() -> None:
     if not a.go:
         print("dry run; rerun with --go")
         return
-    dest.mkdir(parents=True, exist_ok=False)
-    for d in sorted((MAIN / "runs").glob(f"{EP}-*")):
+    to_move = sorted((MAIN / "runs").glob(f"{EP}-*"))
+    if to_move or shared:
+        dest.mkdir(parents=True, exist_ok=False)
+    for d in to_move:
         shutil.move(str(d), str(dest / d.name))
     for d in shared:
         shutil.move(str(d), str(dest / f"_shared_{d.name}"))
     subprocess.run(["git", "-C", str(MAIN), "merge", "--no-edit", a.branch], check=True)
     py = MAIN / ".venv" / "Scripts" / "python.exe"
     subprocess.run([str(py), "-c", FORK], cwd=str(MAIN), check=True)
-    print("\nReady. Approve reward v2.4 and launch six two-phase runs (from the main checkout):")
-    print("""  .venv/Scripts/python -m orchestrator.cli resume --episode us1549 --answer '{"approved": true, "feedback": "two-phase v2.4"}'""")
+    print(f"\nReady. Approve the reward on branch {a.branch} and launch six runs (from the main checkout):")
+    print("  .venv/Scripts/python -m orchestrator.cli resume --episode us1549 --answer "
+          + "'" + json.dumps({"approved": True, "feedback": a.branch}) + "'")
     print("  .venv/Scripts/python -m orchestrator.cli watch --episode us1549 --detach")
 
 
