@@ -23,7 +23,7 @@ from .common.failure_injection import Apu, EngineOut, apply_failures, update_fai
 from .common.fbw import NormalLawParams, SidestickNormalLaw
 from .common.geo import FT_TO_M, GeoFrame, RunwayGeom, bearing_deg, corridor_polygon, point_in_polygon, wrap180
 from .common.human_factors import ActionDelay, FdrReplay, HumanFactors, ObservationNoise
-from .common.route import Route, dubins_route, fdr_route
+from .common.route import Route, dubins_route, fdr_route, flyable_heights
 from .common.jsbsim_core import DEG, FPS_TO_KT, JsbsimSim, pressure_to_msl_offset_ft
 from .common.scenario_io import REPO_ROOT, load_scenario, merged_limits
 
@@ -908,6 +908,14 @@ class Us1549Env(gym.Env):
             to_xy = lambda s_, d_: (g.start_xy[0] + g._ux * s_ + g._uy * d_, g.start_xy[1] + g._uy * s_ - g._ux * d_)  # noqa: E731
             pts = dubins_route(x, y, st["track_deg"], h, to_xy(fap[0], fap[1]), to_xy(td[0], td[1]), g.heading_deg,
                                WP_TURN_RADIUS_M, WP_SPACING_M, GLIDE_RATIO_REF)
+        # v3.2 (human, 2026-11-24): waypoint heights from the sim's own best glide (common/route.py flyable_heights),
+        # computed along the track from the takeover pose; waypoints already behind the aircraft keep their heights
+        probe = Route(pts, WP_CAPTURE_LATERAL_M, WP_CAPTURE_ALT_FT, WP_PASS_MAX_M, start_xy=(x, y))
+        probe.reset_progress(x, y, h)
+        k = probe.skipped
+        ahead, self.route_height_info = flyable_heights((x, y), h, st["airspeed_kcas"], list(pts[k:]),
+                                                        runway=self.target_type == "runway")
+        pts = list(pts[:k]) + ahead
         self.route = Route(pts, WP_CAPTURE_LATERAL_M, WP_CAPTURE_ALT_FT, WP_PASS_MAX_M, start_xy=(x, y))
         self.route.reset_progress(x, y, h)
         self.route.update_track(x, y, h)          # v3.2: miss / cross-track at takeover (credits nothing: nothing flown)

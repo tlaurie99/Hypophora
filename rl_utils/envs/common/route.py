@@ -341,3 +341,82 @@ def dubins_route(x0, y0, hdg0_deg, h0_ft, fap_xy, td_xy, rwy_hdg_deg, radius_m: 
     # TEB's 19.3 km route, and 0 ft waypoints short of the runway would pay for landing short). glide_ratio is unused.
     h = h0 * (1.0 - s / s[-1])
     return resample_polyline(xy, h, spacing_m)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# v3.2 (human, 2026-11-24): flyable waypoint heights from the simulator's own glide
+# ----------------------------------------------------------------------------------------------------------------------
+G_MPS2, KT_TO_MPS, M_TO_FT = 9.80665, 0.514444, 3.28084
+GLIDE_SPEED_KCAS = 205.0                        # env best_glide_kcas_ref
+# [A] measured 2026-11-24 in the env (lga-nodelay start, gear up, flaps 0, speed held at 205 KCAS, constant bank):
+# total-energy glide ratio 16.4 wings level, 16.2 at 20 deg, 13.6 at 35 deg (the Dubins radius at 205 kt); 45 deg is
+# an extrapolation.
+GLIDE_RATIO_BANK_DEG = (0.0, 20.0, 35.0, 45.0)
+GLIDE_RATIO_VALUES = (16.4, 16.2, 13.6, 11.0)
+FLYABLE_FLOOR_FT = 300.0                        # [A] below this the reachable height no longer defines a waypoint
+GEAR_DOWN_GLIDE_RATIO = 9.4                     # [A] measured the same way, gear down (auto below 1,000 ft on runway cells)
+FINAL_M = 3000.0                                # env FAP_BEFORE_TD_M: the straight final
+TOUCHDOWN_KCAS = 130.0                          # [A] speed at touchdown (runway approach / hudson CAS cap 131 kt)
+
+
+def _ke_ft(kcas: float) -> float:
+    v = kcas * KT_TO_MPS
+    return v * v / (2.0 * G_MPS2) * M_TO_FT
+
+
+def leg_glide_ratios(xy: np.ndarray, speed_kcas: float = GLIDE_SPEED_KCAS) -> np.ndarray:
+    """Glide ratio of each leg xy[i] -> xy[i+1]: the bank a coordinated turn needs at `speed_kcas` for the leg's
+    curvature (half of the heading change at each end vertex over the leg length), mapped through the measured table."""
+    d = np.diff(xy, axis=0)
+    L = np.maximum(np.linalg.norm(d, axis=1), 1e-6)
+    hdg = np.arctan2(d[:, 0], d[:, 1])
+    turn = np.abs((np.diff(hdg) + np.pi) % (2.0 * np.pi) - np.pi)          # at interior vertices
+    t = np.zeros(len(L) + 1)
+    t[1:-1] = turn
+    kappa = 0.5 * (t[:-1] + t[1:]) / L
+    v = speed_kcas * KT_TO_MPS
+    bank = np.degrees(np.arctan(v * v * kappa / G_MPS2))
+    return np.interp(bank, GLIDE_RATIO_BANK_DEG, GLIDE_RATIO_VALUES)
+
+
+def flyable_heights(start_xy, start_h_ft: float, start_kcas: float, pts: list[tuple[float, float, float]],
+                    runway: bool) -> tuple[list[tuple[float, float, float]], dict]:
+    """Waypoint heights a best-glide aircraft can actually fly, along the track takeover -> pts (pts = waypoints ahead,
+    the last one is the touchdown point, kept at its height).
+
+      avail(s)   = start_h + KE(start speed) - integral of ds / glide_ratio(leg) - KE(v(s))     (what is reachable)
+                   v(s) = 205 kt until the last 3 km, then slowing linearly to 130 kt at touchdown (the speed traded
+                   for height on the final); runways: gear-down ratio 9.4 on the last 3 km
+      needed(s)  = integral from s to touchdown of ds / glide_ratio(leg)        (runways: best glide into touchdown;
+                   on the 3 km straight final this is ~600 ft at the FAP, the env's FAP height)
+      nominal(s) = runways: max(needed, the v3.0 straight line to 0 ft at touchdown); hudson: Sully's FDR height
+      height     = nominal         if avail >= nominal              (the nominal path is flyable)
+                   avail           if FLOOR <= avail < nominal      (fly the best glide instead)
+                   nominal         if avail < FLOOR                 (cannot be reached: kept out of reach, so a waypoint
+                                                                     never pays for a low pass short of the target)"""
+    P = np.asarray(pts, dtype=np.float64)
+    xy = np.vstack([np.asarray(start_xy, dtype=np.float64)[None, :], P[:, :2]])
+    ratio = leg_glide_ratios(xy)
+    L = np.linalg.norm(np.diff(xy, axis=0), axis=1)
+    cost = L * M_TO_FT / ratio                                            # ft of energy height per leg (clean)
+    d_td = np.concatenate([np.cumsum(L[::-1])[::-1][1:], [0.0]])          # track distance from pts[k] to touchdown
+    ratio_e = ratio.copy()
+    if runway:
+        ratio_e = np.where(d_td + 0.5 * L <= FINAL_M, np.minimum(ratio, GEAR_DOWN_GLIDE_RATIO), ratio)
+    v = np.where(d_td >= FINAL_M, GLIDE_SPEED_KCAS,
+                 TOUCHDOWN_KCAS + (GLIDE_SPEED_KCAS - TOUCHDOWN_KCAS) * d_td / FINAL_M)
+    e0 = max(start_h_ft, 0.0) + _ke_ft(start_kcas)
+    avail = e0 - np.cumsum(L * M_TO_FT / ratio_e) - np.array([_ke_ft(x) for x in v])   # at pts[k]
+    if runway:
+        needed = np.concatenate([np.cumsum(cost[::-1])[::-1][1:], [0.0]])  # from pts[k] to the touchdown point
+        s = np.cumsum(L)
+        linear = max(start_h_ft, 0.0) * (1.0 - s / s[-1])
+        nominal = np.maximum(needed, linear)
+    else:
+        nominal = P[:, 2].copy()
+    h = np.where(avail >= nominal, nominal, np.where(avail >= FLYABLE_FLOOR_FT, avail, nominal))
+    h[-1] = P[-1, 2]
+    out = [(float(x), float(y), float(z)) for (x, y), z in zip(P[:, :2], h)]
+    info = dict(avail_ft=avail.tolist(), nominal_ft=nominal.tolist(), ratio=ratio.tolist(),
+                unreachable=int(np.sum((avail < FLYABLE_FLOOR_FT) & (avail < nominal))))
+    return out, info

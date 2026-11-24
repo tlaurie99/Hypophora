@@ -297,3 +297,28 @@ def test_observation_shows_three_waypoints_ahead():
         o, r, term, trunc, info = e.step(np.zeros(3, dtype=np.float32))
     assert info["reward_inputs"]["route_credit_m"] >= 0.0
     e.close()
+
+
+def test_flyable_waypoint_heights():
+    """v3.2 (human, 2026-11-24): waypoint heights are capped at what the sim's best glide can reach; a flyable nominal
+    path is unchanged; where even the best glide ends below 300 ft the waypoint keeps its (unreachable) nominal height,
+    so it never pays for a low pass short of the target."""
+    from rl_utils.envs.common.route import FLYABLE_FLOOR_FT, flyable_heights
+    short = [(0.0, 1000.0 * i, 0.0) for i in range(1, 9)]                       # 8 km straight, from 2,500 ft at 205 kt
+    pts, info = flyable_heights((0.0, 0.0), 2500.0, 205.0, short, runway=True)
+    assert info["unreachable"] == 0 and pts[-1][2] == 0.0
+    assert all(abs(h - n) < 1e-6 for (_, _, h), n in zip(pts, info["nominal_ft"]))   # flyable: nominal kept
+    far = [(0.0, 1000.0 * i, 0.0) for i in range(1, 31)]                        # 30 km: best glide reaches ~0 ft at 14 km
+    pts, info = flyable_heights((0.0, 0.0), 2500.0, 205.0, far, runway=True)
+    h, av, nom = [p[2] for p in pts], info["avail_ft"], info["nominal_ft"]
+    assert info["unreachable"] > 0
+    for k in range(len(pts) - 1):
+        assert h[k] <= nom[k] + 1e-6
+        if av[k] >= FLYABLE_FLOOR_FT:
+            assert abs(h[k] - min(av[k], nom[k])) < 1e-6                         # capped at the best glide
+        else:
+            assert abs(h[k] - nom[k]) < 1e-6                                     # out of reach: never lowered toward 0
+    # a 35 deg turn glides worse than straight flight (measured table)
+    from rl_utils.envs.common.route import leg_glide_ratios
+    arc = np.array([(1600.0 * (1 - np.cos(a)), 1600.0 * np.sin(a)) for a in np.linspace(0, np.pi, 11)])
+    assert leg_glide_ratios(arc)[3] < 14.5 < leg_glide_ratios(np.array([(0.0, 0.0), (0.0, 1000.0), (0.0, 2000.0)]))[0]
