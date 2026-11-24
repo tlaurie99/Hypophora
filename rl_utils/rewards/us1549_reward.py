@@ -288,8 +288,8 @@ class EpisodeMetrics:
             "mean_energy_sink_fpm_t60_150": sink,
             "target_area_contact_rate": float(arrived),
             "success_rate": float(ri.get("outcome") == "success"),
-            "wp_captured_frac": (ri["wp_captured_total"] / max(ri["wp_count"] - ri["wp_skipped"], 1)) if "wp_count" in ri else None,
-            "wp_passed_frac": (ri["wp_passed_total"] / max(ri["wp_count"] - ri["wp_skipped"], 1)) if "wp_count" in ri else None,
+            "wp_captured_frac": (ri["wp_captured_total"] / max(ri["wp_capturable"], 1)) if "wp_capturable" in ri else None,
+            "wp_passed_frac": (ri["wp_passed_total"] / max(ri["wp_capturable"], 1)) if "wp_capturable" in ri else None,
             "length_s": float(ri["time_s"]),
         }
 
@@ -456,7 +456,7 @@ def _budget_checks(spec: dict) -> list[str]:
             C = -aw.get("uncontrolled_ending_penalty", 0.0)
             P_ = {k: v["value"] for k, v in spec["parameters"].items()}
             pos = sum(w for k, w in aw.items() if defs[k]["type"] in ("event", "progress", "bonus", "potential") and w > 0)
-            if not C > pen * 450.0 / P_["T_nom_s"] and C > pos:
+            if not (C > pen * 450.0 / P_["T_nom_s"] and C > pos):
                 errs.append(f"{sn}: [I3v3] uncontrolled penalty {C} must exceed max envelope cost {pen * 450.0 / P_['T_nom_s']:.2f} "
                             f"and the positive non-terminal total {pos}")
         elif not surv >= pen - 1e-12:
@@ -529,14 +529,22 @@ def _aim_profile(d0: float, t_fap: float, t_end: float, d_end: float, seg2_start
 
 
 def _ladder_return(spec: dict, vn: str, stage: str, tpl: dict, t_end: float, kind: str, gamma: float, K: int,
-                   rollout_s: float = 0.0, aim=None) -> tuple[float, float]:
+                   rollout_s: float = 0.0, aim=None, route_full: bool = False) -> tuple[float, float]:
     """Return (undiscounted, discounted) for ideal flight until t_end followed by `kind` ending. The agent acts every K env steps.
     rollout_s > 0 (runway success): contact at t_end, then rollout_s on the ground, and the outcome is paid at its end."""
     rs = RewardSpec(vn, stage, spec=spec)
+    n_wp = max(int(tpl.get("wp_capturable", 1)), 1)
+    R0 = float(tpl.get("route_start_remaining_m", 1.0))
     def A(ri, t):
         if aim is not None:
             d, ph = aim(min(t, t_end))
             ri.update(aim_d3_m=d, goal_phase=ph)
+        if route_full:   # review A #5: fly the WHOLE route, capturing every waypoint (evenly spaced) by t_end
+            f = min(t / t_end, 1.0)
+            ri.update(route_remaining_m=R0 * (1.0 - f),
+                      wp_captured_now=int(math.floor(f * n_wp + 1e-9)) - int(math.floor(max(t - 0.1, 0.0) / t_end * n_wp + 1e-9)))
+        else:
+            ri.update(route_remaining_m=R0, wp_captured_now=0)
         return ri
     rs.reset(A(_ideal_air_ri(tpl, 0.0), 0.0))
     n_c = int(round(t_end / 0.1))
@@ -579,10 +587,13 @@ def _ladder_checks(spec: dict, tpl_by_variant: dict, verbose: bool) -> list[str]
             # an uncontrolled ending must be strictly worse than ANY controlled-off-target ending of the same length
             for t in grid:
                 if stage in SURVIVAL_FREE:     # I13: success beats a controlled off-target ending of the same length
-                    sc_ = _ladder_return(spec, vn, stage, tpl, t, "success", gamma, K)
-                    c_ = _ladder_return(spec, vn, stage, tpl, t, "controlled_off_target", gamma, K)
-                    if not (sc_[0] > c_[0] and sc_[1] > c_[1]):
-                        errs.append(f"[I13] {vn}/{stage}: success at t={t} not better than controlled off-target ({sc_} vs {c_})")
+                    # both fly the whole route and capture every waypoint (review A #5: the template must move)
+                    sc_ = _ladder_return(spec, vn, stage, tpl, t, "success", gamma, K, route_full=True)
+                    c_ = _ladder_return(spec, vn, stage, tpl, t, "controlled_off_target", gamma, K, route_full=True)
+                    u_ = _ladder_return(spec, vn, stage, tpl, t, "uncontrolled", gamma, K, route_full=True)
+                    if not (sc_[0] > c_[0] > u_[0] and sc_[1] > c_[1] > u_[1]):
+                        errs.append(f"[I13] {vn}/{stage}: full-route success > off-target > crash violated at t={t} "
+                                    f"({sc_} / {c_} / {u_})")
                 u = _ladder_return(spec, vn, stage, tpl, t, "uncontrolled", gamma, K)
                 c = _ladder_return(spec, vn, stage, tpl, t, "controlled_off_target", gamma, K)
                 if not (u[0] < c[0] and u[1] < c[1]):

@@ -154,6 +154,7 @@ WP_SPACING_M = 1000.0           # [A] one waypoint per km of route
 WP_CAPTURE_LATERAL_M = 400.0    # [A] horizontal miss that still counts as captured
 WP_CAPTURE_ALT_FT = 300.0       # [A] height error that still counts as captured
 WP_TURN_RADIUS_M = 1600.0       # [A] ~35 deg bank at ~205 KCAS (Sully's peak bank 35.5 deg)
+WP_PASS_MAX_M = 1500.0          # review B M2: a crossing farther than this from the waypoint does not pass it
 WP_FIELDS = (
     ("wp_distance_km", "km", 0.0, 20.0),              # 3D distance to the current waypoint
     ("wp_bearing_rel_deg", "deg", -180.0, 180.0),     # bearing to it minus own heading
@@ -163,7 +164,7 @@ WP_FIELDS = (
     ("wp_next_distance_km", "km", 0.0, 20.0),         # the waypoint after it
     ("wp_next_bearing_rel_deg", "deg", -180.0, 180.0),
     ("wp_next_height_err_ft", "ft", -3000.0, 3000.0),
-    ("wp_remaining_frac", "-", 0.0, 1.5),             # remaining route / route length at the start
+    ("wp_remaining_frac", "-", 0.0, 3.0),             # remaining route / route length at the start
 )
 _FDR_ROUTE_CACHE: dict = {}
 
@@ -901,9 +902,9 @@ class Us1549Env(gym.Env):
             g = self.goal
             fap, td = self._aim_points()
             to_xy = lambda s_, d_: (g.start_xy[0] + g._ux * s_ + g._uy * d_, g.start_xy[1] + g._uy * s_ - g._ux * d_)  # noqa: E731
-            pts = dubins_route(x, y, st["heading_true_deg"], h, to_xy(fap[0], fap[1]), to_xy(td[0], td[1]), g.heading_deg,
-                               WP_TURN_RADIUS_M, WP_SPACING_M)
-        self.route = Route(pts, WP_CAPTURE_LATERAL_M, WP_CAPTURE_ALT_FT)
+            pts = dubins_route(x, y, st["track_deg"], h, to_xy(fap[0], fap[1]), to_xy(td[0], td[1]), g.heading_deg,
+                               WP_TURN_RADIUS_M, WP_SPACING_M, GLIDE_RATIO_REF)
+        self.route = Route(pts, WP_CAPTURE_LATERAL_M, WP_CAPTURE_ALT_FT, WP_PASS_MAX_M, start_xy=(x, y))
         self.route.reset_progress(x, y, h)
         self.route_start_remaining_m = max(self.route.remaining_m(x, y, h), 1.0)
         self.wp_passed_now = self.wp_captured_now = 0
@@ -1031,6 +1032,7 @@ class Us1549Env(gym.Env):
             in_water_region=bool(point_in_polygon(x, y, self.river_poly)),
             # waypoint route (reward v3): counters, events of THIS step, 3D distance along the rest of the route
             wp_index=int(self.route.idx), wp_count=int(self.route.n), wp_skipped=int(self.route.skipped),
+            wp_capturable=int(self.route.capturable),
             wp_passed_now=int(self.wp_passed_now), wp_captured_now=int(self.wp_captured_now),
             wp_passed_total=int(self.route.passed), wp_captured_total=int(self.route.captured),
             wp_d3_m=self.route.d3_m(x, y, st["alt_agl_ft"]),

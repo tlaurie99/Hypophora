@@ -168,6 +168,7 @@ inputs:   # every key used below, from info["reward_inputs"] (rl_utils/envs/us15
   td_d3_m: "m, 3D distance to the touchdown point"
   wp_count: "v3: number of waypoints on this episode's route (env common/route.py)"
   wp_skipped: "v3: waypoints already behind the aircraft when the agent took control (delay35); never paid"
+  wp_capturable: "v3: waypoints that can pay a capture bonus: wp_count - 1 (the touchdown point is never passed, the episode ends there) - wp_skipped"
   wp_index: "v3: index of the current waypoint (= waypoints passed so far + skipped)"
   wp_passed_now: "v3: waypoints passed on THIS env step (captured or not; the route then moves on)"
   wp_captured_now: "v3: waypoints passed on this step within 400 m horizontally and 300 ft of their height"
@@ -590,8 +591,8 @@ stages:
         type: event
         unit: "fraction of the route's waypoints captured this step"
         active_when: "True"
-        formula: "float(wp_captured_now) / max(wp_count - wp_skipped, 1)"
-        why: "Paid when a waypoint is passed within WP_CAPTURE_LATERAL_M (400 m) horizontally and WP_CAPTURE_ALT_FT (300 ft) of its height. A pass outside the tolerance pays nothing and the route moves on to the next waypoint anyway (human, 2026-11-23). Normalised by the waypoints still ahead at takeover (delay35 skips the ones the replay already flew past), so every cell can earn the same total."
+        formula: "float(wp_captured_now) / max(wp_capturable, 1)"
+        why: "Paid when a waypoint is passed within WP_CAPTURE_LATERAL_M (400 m) horizontally and WP_CAPTURE_ALT_FT (300 ft) of its height. A pass outside the tolerance pays nothing and the route moves on to the next waypoint anyway (human, 2026-11-23). Normalised by the capturable waypoints (all but the touchdown point, minus those behind the aircraft at takeover). Review B M1: in TEB the route height follows a reachable 1:16 glide and reaches 0 ft before the runway, so the last waypoints there cannot be captured: TEB cannot earn the full 4 (that is the NTSB infeasibility, stated honestly)."
       route_progress:
         type: progress
         single_segment: true

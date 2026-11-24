@@ -197,19 +197,39 @@ def test_new_model_uses_anti_collapse_settings():
 
 
 def test_waypoint_route_advances_on_pass_and_progress_is_path_independent():
-    from rl_utils.envs.common.route import Route, dubins_path
-    r = Route([(0.0, 1000.0, 2000.0), (0.0, 2000.0, 1500.0), (0.0, 3000.0, 0.0)], capture_lateral_m=400, capture_alt_ft=300)
+    from rl_utils.envs.common.route import Route, dubins_path, dubins_route
+    pts = [(0.0, 1000.0, 2000.0), (0.0, 2000.0, 1500.0), (0.0, 3000.0, 1000.0), (0.0, 4000.0, 0.0)]
+    r = Route(pts, capture_lateral_m=400, capture_alt_ft=300, pass_max_m=1500, start_xy=(0.0, 0.0))
     r.reset_progress(0.0, 0.0, 2500.0)
-    assert r.idx == 0 and abs(r.remaining_m(0.0, 0.0, 2000.0) - 3000.0) < 1e-6
-    assert r.update(100.0, 1001.0, 2100.0) == (1, 1)          # passed inside tolerance: captured
-    assert r.update(2000.0, 2001.0, 1500.0) == (1, 0)         # passed 2 km to the side: NOT captured, still moves on
+    assert r.idx == 0 and r.capturable == 3 and abs(r.remaining_m(0.0, 0.0, 2000.0) - 4000.0) < 1e-6
+    assert r.update(100.0, 1001.0, 2100.0) == (1, 1)          # crossed inside tolerance: captured
+    assert r.update(1000.0, 2001.0, 1500.0) == (1, 0)         # crossed 1 km to the side: NOT captured, still moves on
     assert r.idx == 2 and r.passed == 2 and r.captured == 1
-    assert r.update(2000.0, 2500.0, 1000.0) == (0, 0)         # a missed waypoint is never revisited
+    assert r.update(1000.0, 2500.0, 1000.0) == (0, 0)         # a missed waypoint is never revisited
+    # abeam 3 km away (review B M2 / A #1): the route re-syncs past waypoint 2 without a capture, but the touchdown
+    # point is never completed and the 3 km offset stays in the remaining distance (no free progress)
+    assert r.update(3000.0, 3001.0, 1000.0) == (1, 0) and r.idx == 3
+    assert r.remaining_m(3000.0, 3001.0, 1000.0) > 3000.0
+    assert r.update(0.0, 4100.0, 0.0) == (0, 0) and r.idx == 3   # the touchdown point is never passed by crossing
+    # shortcut: crossing a later waypoint's line re-syncs the route (skipped ones count as passed, not captured)
+    r.reset_progress(-500.0, 0.0, 2500.0)
+    assert r.update(-100.0, 2050.0, 1500.0) == (2, 1) and r.idx == 2
     # a start beyond the first waypoint skips it (delay35 takeover)
     r.reset_progress(0.0, 1500.0, 1800.0)
-    assert r.idx == 1 and r.skipped == 1
+    assert r.idx == 1 and r.skipped == 1 and r.capturable == 2
     p = dubins_path(0.0, 0.0, 0.0, -5000.0, -3000.0, 135.0, 1600.0)
     assert abs(p[-1][0] + 5000.0) < 1.0 and abs(p[-1][1] + 3000.0) < 1.0
+    # review A #2: the height profile is linear to 0 ft AT the touchdown point, never 0 ft before it
+    far = dubins_route(0.0, 0.0, 0.0, 1000.0, (0.0, 15000.0), (0.0, 18000.0), 0.0, 1600.0, 1000.0, 16.0)
+    assert far[-1][2] == 0.0 and all(h > 0.0 for _, _, h in far[:-1])
+    # review A #1: 2 km off the route, flying on: remaining distance falls (no pull back to the missed waypoint) and
+    # the route re-syncs to the leg abeam
+    r = Route(pts, capture_lateral_m=400, capture_alt_ft=300, pass_max_m=1500, start_xy=(0.0, 0.0))
+    r.reset_progress(2000.0, 0.0, 2000.0)
+    rem = [r.remaining_m(2000.0, y, 2000.0) for y in (0.0, 1500.0, 2500.0)]
+    assert rem[0] > rem[1] > rem[2]
+    r.update(2000.0, 2500.0, 1500.0)
+    assert r.idx == 2 and r.captured == 0
 
 
 def test_env_builds_waypoint_route_for_every_cell():

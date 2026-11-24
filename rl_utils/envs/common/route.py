@@ -1,8 +1,9 @@
 """Waypoint routes (human decision 2026-11-23, reward v3): a sequence of 3D waypoints from the agent's start to the goal.
 
 Route(points)          points = [(x_east_m, y_north_m, alt_agl_ft), ...], the last one is the touchdown point.
-route.update(x, y, h)  advances past every waypoint the aircraft has PASSED (crossed the line through the waypoint,
-                       perpendicular to the route there), captured or not -- a missed waypoint is never revisited.
+route.update(x, y, h)  advances past a waypoint once the aircraft has PASSED it (crossed the line through the waypoint,
+                       perpendicular to the route there, within pass_max_m of it), captured or not -- a missed waypoint
+                       is never revisited; crossing a later waypoint's line re-syncs the route there.
                        A pass counts as CAPTURED when, at the crossing, the horizontal miss <= capture_lateral_m and the
                        height error <= capture_alt_ft. Returns (n_passed_now, n_captured_now).
 route.remaining_m(x, y, h)  3D distance to the current waypoint + the route length after it (0 once all are passed).
@@ -21,11 +22,17 @@ import numpy as np
 
 
 class Route:
-    def __init__(self, points: list[tuple[float, float, float]], capture_lateral_m: float, capture_alt_ft: float):
+    """Review B (2026-11-23) M2: a waypoint is passed only by CROSSING its line (perpendicular to the route) within
+    `pass_max_m` of it -- an abeam pass kilometres away does not count. If the aircraft crosses a LATER waypoint's line
+    (shortcut), the route re-syncs there and the skipped ones count as passed-not-captured. The last waypoint (touchdown
+    point) is never passed by crossing: it stays the target until the episode ends (contact)."""
+
+    def __init__(self, points: list[tuple[float, float, float]], capture_lateral_m: float, capture_alt_ft: float,
+                 pass_max_m: float = 1500.0, start_xy: tuple[float, float] | None = None):
         assert len(points) >= 2
         self.pts = np.asarray(points, dtype=np.float64)
         self.n = len(points)
-        self.cap_lat, self.cap_alt = float(capture_lateral_m), float(capture_alt_ft)
+        self.cap_lat, self.cap_alt, self.pass_max = float(capture_lateral_m), float(capture_alt_ft), float(pass_max_m)
         xy = self.pts[:, :2]
         # direction of travel at each waypoint: centred difference (one-sided at the ends)
         t = np.zeros_like(xy)
@@ -36,33 +43,58 @@ class Route:
         leg = np.linalg.norm(np.diff(xy, axis=0), axis=1)
         self.after = np.concatenate([np.cumsum(leg[::-1])[::-1], [0.0]])   # route length from waypoint i to the end
         self.length_m = float(self.after[0])
-        self.idx = 0
-        self.passed = 0
-        self.captured = 0
+        self.start_xy = np.asarray(start_xy if start_xy is not None else xy[0], dtype=np.float64)
+        self.idx = self.passed = self.captured = self.skipped = 0
         self.captured_idx: list[int] = []
-        self.skipped = 0
+        self._prev = self.start_xy.copy()
+
+    @property
+    def capturable(self) -> int:
+        """Waypoints that can pay a capture bonus this episode: all but the touchdown point and the skipped ones."""
+        return max(self.n - 1 - self.skipped, 1)
+
+    def _dots(self, x: float, y: float) -> np.ndarray:
+        return (x - self.pts[:, 0]) * self.tan[:, 0] + (y - self.pts[:, 1]) * self.tan[:, 1]
 
     def reset_progress(self, x: float, y: float, h_ft: float) -> None:
         """Start of an episode: skip the waypoints already behind the start position (no capture credit)."""
         self.idx = self.passed = self.captured = 0
-        self.captured_idx: list[int] = []
-        while self.idx < self.n and self._is_passed(x, y):
+        self.captured_idx = []
+        d = self._dots(x, y)
+        while self.idx < self.n - 1 and d[self.idx] >= 0.0:
             self.idx += 1
         self.skipped = self.idx
-
-    def _is_passed(self, x: float, y: float) -> bool:
-        w, t = self.pts[self.idx], self.tan[self.idx]
-        return (x - w[0]) * t[0] + (y - w[1]) * t[1] >= 0.0
+        self._prev = np.array([x, y], dtype=np.float64)
 
     def update(self, x: float, y: float, h_ft: float) -> tuple[int, int]:
-        n_pass = n_cap = 0
-        while self.idx < self.n and self._is_passed(x, y):
-            w = self.pts[self.idx]
-            if math.hypot(x - w[0], y - w[1]) <= self.cap_lat and abs(h_ft - w[2]) <= self.cap_alt:
-                n_cap += 1
-                self.captured_idx.append(self.idx)
-            n_pass += 1
-            self.idx += 1
+        p0 = self._prev
+        d0, d1 = self._dots(*p0), self._dots(x, y)
+        self._prev = np.array([x, y], dtype=np.float64)
+        hit, miss = None, 0.0
+        for j in range(self.n - 2, self.idx - 1, -1):          # the most advanced crossing wins (re-sync)
+            if d0[j] < 0.0 <= d1[j]:
+                f = -d0[j] / (d1[j] - d0[j])                     # where the step crossed the waypoint's line
+                m = math.hypot(p0[0] + f * (x - p0[0]) - self.pts[j, 0], p0[1] + f * (y - p0[1]) - self.pts[j, 1])
+                if m <= self.pass_max:
+                    hit, miss = j, m
+                    break
+        if hit is None:
+            # review A #1: stuck behind a waypoint missed by > pass_max (no crossing near it) -> re-sync to the leg the
+            # aircraft is now closest to; the skipped waypoints count as passed, not captured
+            if self.idx < self.n - 1 and math.hypot(x - self.pts[self.idx, 0], y - self.pts[self.idx, 1]) > self.pass_max:
+                k = self._closest_leg(x, y, h_ft)[0]
+                if k >= self.idx:
+                    n_pass = min(k, self.n - 2) - self.idx + 1
+                    self.idx += n_pass
+                    self.passed += n_pass
+                    return n_pass, 0
+            return 0, 0
+        w = self.pts[hit]
+        n_cap = int(miss <= self.cap_lat and abs(h_ft - w[2]) <= self.cap_alt)
+        if n_cap:
+            self.captured_idx.append(hit)
+        n_pass = hit - self.idx + 1
+        self.idx = hit + 1
         self.passed += n_pass
         self.captured += n_cap
         return n_pass, n_cap
@@ -84,16 +116,38 @@ class Route:
             return 0.0
         return math.sqrt((x - w[0]) ** 2 + (y - w[1]) ** 2 + ((h_ft - w[2]) * 0.3048) ** 2)
 
+    def _closest_leg(self, x: float, y: float, h_ft: float) -> tuple[int, float]:
+        """(k, remaining). k: the leg (pts[k] -> pts[k+1]; k = idx-1 is takeover/previous waypoint -> pts[idx]) at or
+        after the current one that is horizontally CLOSEST (re-sync). remaining: min over those legs of the 3D offset
+        from its closest point + the route length from there to the end."""
+        best_k, best, best_off = self.idx, math.inf, math.inf
+        for k in range(self.idx - 1, self.n - 1):
+            a = self.pts[k] if k >= 0 else np.array([*self.start_xy, self.pts[0, 2]])
+            b = self.pts[k + 1]
+            ab = b[:2] - a[:2]
+            L = float(np.hypot(*ab))
+            u = 0.0 if L < 1e-9 else float(np.clip(((x - a[0]) * ab[0] + (y - a[1]) * ab[1]) / (L * L), 0.0, 1.0))
+            px, py, ph = a[0] + u * ab[0], a[1] + u * ab[1], a[2] + u * (b[2] - a[2])
+            off = math.sqrt((x - px) ** 2 + (y - py) ** 2 + ((h_ft - ph) * 0.3048) ** 2)
+            rem = off + (1.0 - u) * L + float(self.after[k + 1])
+            best = min(best, rem)
+            hoff = math.hypot(x - px, y - py)
+            if hoff < best_off:
+                best_k, best_off = k, hoff
+        return best_k, best
+
     def remaining_m(self, x: float, y: float, h_ft: float) -> float:
+        """Review A #1: 3D offset from the closest point on the remaining route + the route length after that point
+        (was: distance to the current waypoint + the length after it, which pointed BACK at a missed waypoint)."""
         if self.done:
             return 0.0
-        return self.d3_m(x, y, h_ft) + float(self.after[self.idx])
+        return self._closest_leg(x, y, h_ft)[1]
 
     def cross_track_m(self, x: float, y: float) -> float:
-        """Signed lateral offset from the current leg (+ = right of the direction of travel)."""
+        """Signed lateral offset from the current leg (+ = right of the direction of travel); leg 0 starts at takeover."""
         if self.done:
             return 0.0
-        a = self.pts[max(self.idx - 1, 0), :2]
+        a = self.pts[self.idx - 1, :2] if self.idx > 0 else self.start_xy
         b = self.pts[self.idx, :2]
         d = b - a
         L = float(np.linalg.norm(d))
@@ -208,9 +262,13 @@ def dubins_path(x0, y0, hdg0_deg, x1, y1, hdg1_deg, radius_m: float, step_m: flo
 
 
 def dubins_route(x0, y0, hdg0_deg, h0_ft, fap_xy, td_xy, rwy_hdg_deg, radius_m: float,
-                 spacing_m: float) -> list[tuple[float, float, float]]:
+                 spacing_m: float, glide_ratio: float = 16.0) -> list[tuple[float, float, float]]:
     turn = dubins_path(x0, y0, hdg0_deg, fap_xy[0], fap_xy[1], rwy_hdg_deg, radius_m)
     xy = np.vstack([turn, np.asarray(td_xy, dtype=np.float64)[None, :]])
     s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(xy, axis=0), axis=1))])
-    h = max(h0_ft, 0.0) * (1.0 - s / s[-1])          # linear glide profile to 0 ft at the touchdown point
+    h0 = max(h0_ft, 0.0)
+    # linear profile to 0 ft AT the touchdown point. Review B M1 proposed a 1:16 glide that hits 0 ft before the runway in
+    # TEB; review A #2 rejected it (sim glide ~19:1 + ~1,100 ft of energy from 219 kt -> touchdown speed reaches ~22 km vs
+    # TEB's 19.3 km route, and 0 ft waypoints short of the runway would pay for landing short). glide_ratio is unused.
+    h = h0 * (1.0 - s / s[-1])
     return resample_polyline(xy, h, spacing_m)
