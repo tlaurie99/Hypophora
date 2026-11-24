@@ -59,8 +59,8 @@ def checks() -> list[str]:
     errs = []
     runs = MAIN / "runs"
     cells = sorted(runs.glob(f"{EP}-*"))
-    if not cells:
-        errs.append("no live run dirs under runs/ (already archived?)")
+    if not cells:   # 2026-11-23: the previous round may already have been archived by hand (OOM clean-up)
+        print("note: no live run dirs under runs/ (already archived) -- nothing to archive")
     for d in cells:
         st = json.loads((d / "status.json").read_text(encoding="utf-8")) if (d / "status.json").exists() else {}
         if st.get("status") not in ("done", "failed"):
