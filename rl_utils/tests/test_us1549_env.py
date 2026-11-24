@@ -41,7 +41,7 @@ def run_zero_episode(env: Env, max_steps: int = 6000):
 def test_reset_and_step(variant, fairness):
     env = Env(variant, fairness, seed=1)
     obs, info = env.reset(seed=1)
-    assert obs.shape == env.observation_space.shape == (96,)
+    assert obs.shape == env.observation_space.shape == (99,)
     assert env.observation_space.contains(obs) and np.all(np.isfinite(obs))
     assert env.action_space.shape == (3,)
     assert {"state", "reward_inputs", "outcome"} <= set(info)
@@ -156,7 +156,7 @@ def test_spec_matches_code():
     obs = spec["observation_space"]
     assert obs["targets"]["slots"] == N_TARGET_SLOTS
     assert obs["history"]["seconds"] == HISTORY_LEN and tuple(obs["history"]["channels"]) == HISTORY_CHANNELS
-    assert obs["shape"][0] == len(obs_field_list()) == 96
+    assert obs["shape"][0] == len(obs_field_list()) == 99
     assert spec["action_space"]["shape"] == [3]
     assert set(spec["variants"]) == set(VARIANTS)
     env = Env("hudson", "nodelay")

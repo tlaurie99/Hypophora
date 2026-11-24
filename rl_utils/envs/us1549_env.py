@@ -164,6 +164,9 @@ WP_FIELDS = (
     ("wp_next_distance_km", "km", 0.0, 20.0),         # the waypoint after it
     ("wp_next_bearing_rel_deg", "deg", -180.0, 180.0),
     ("wp_next_height_err_ft", "ft", -3000.0, 3000.0),
+    ("wp_next2_distance_km", "km", 0.0, 20.0),        # v3.2 (human, 2026-11-24): and the one after that
+    ("wp_next2_bearing_rel_deg", "deg", -180.0, 180.0),
+    ("wp_next2_height_err_ft", "ft", -3000.0, 3000.0),
     ("wp_remaining_frac", "-", 0.0, 3.0),             # remaining route / route length at the start
 )
 _FDR_ROUTE_CACHE: dict = {}
@@ -385,6 +388,7 @@ class Us1549Env(gym.Env):
         self._update_aim()
         st = self._state_dict()
         self.wp_passed_now, self.wp_captured_now = self.route.update(st["x_east_m"], st["y_north_m"], st["alt_agl_ft"])
+        self.route.update_track(st["x_east_m"], st["y_north_m"], st["alt_agl_ft"])   # v3.2 leg cylinder (after update)
 
         truncated = False
         if self.outcome is None and self.t_s >= self.max_time_s:
@@ -906,6 +910,7 @@ class Us1549Env(gym.Env):
                                WP_TURN_RADIUS_M, WP_SPACING_M, GLIDE_RATIO_REF)
         self.route = Route(pts, WP_CAPTURE_LATERAL_M, WP_CAPTURE_ALT_FT, WP_PASS_MAX_M, start_xy=(x, y))
         self.route.reset_progress(x, y, h)
+        self.route.update_track(x, y, h)          # v3.2: miss / cross-track at takeover (credits nothing: nothing flown)
         self.route_start_remaining_m = max(self.route.remaining_m(x, y, h), 1.0)
         self.wp_passed_now = self.wp_captured_now = 0
         self.route.last_credit = 0.0
@@ -913,7 +918,7 @@ class Us1549Env(gym.Env):
     def _wp_features(self, x: float, y: float, heading_deg: float, agl_ft: float) -> dict[str, float]:
         r = self.route
         out = {}
-        for pre, k in (("wp", 0), ("wp_next", 1)):
+        for pre, k in (("wp", 0), ("wp_next", 1), ("wp_next2", 2)):
             w = r.peek(k)
             if w is None:
                 out.update({f"{pre}_distance_km": 0.0, f"{pre}_bearing_rel_deg": 0.0, f"{pre}_height_err_ft": 0.0})
@@ -1040,6 +1045,10 @@ class Us1549Env(gym.Env):
             wp_d3_m=self.route.d3_m(x, y, st["alt_agl_ft"]),
             route_remaining_m=self.route.remaining_m(x, y, st["alt_agl_ft"]),
             route_start_remaining_m=self.route_start_remaining_m,
+            # v3.2 leg cylinder (common/route.py update_track): graded on-track progress and the miss from the current leg
+            route_track_len_m=float(self.route.track_len_m), route_credit_m=float(self.route.track_credit_m),
+            wp_xtk_m=float(self.route.last_xtk_m), wp_dh_ft=float(self.route.last_dh_ft),
+            wp_miss_norm=float(self.route.last_miss),
             # touchdown record (None until first contact)
             touchdown=self.td is not None, td_sink_rate_fpm=td.get("sink_rate_fpm"), td_pitch_deg=td.get("pitch_deg"),
             td_roll_deg=td.get("roll_deg"), td_airspeed_kcas=td.get("airspeed_kcas"),

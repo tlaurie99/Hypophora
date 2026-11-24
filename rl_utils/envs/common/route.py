@@ -10,6 +10,14 @@ route.update(x, y, h)  advances past a waypoint once the aircraft has PASSED it 
                        1 - sqrt((miss / capture_lateral_m)^2 + (height error / capture_alt_ft)^2), floored at 0 -- 1 on
                        the route point, falling linearly to 0 at the edge of the capture ellipse (0 in the box corners).
 route.remaining_m(x, y, h)  3D distance to the current waypoint + the route length after it (0 once all are passed).
+route.update_track(x, y, h) v3.2 (human, 2026-11-24): position relative to the CURRENT LEG (previous waypoint, or the
+                       takeover pose, -> current waypoint): cross-track (m), height error vs the leg's height at that
+                       point (ft), normalised miss m = sqrt((xtk / capture_lateral_m)^2 + (dh / capture_alt_ft)^2), and
+                       the along-route position s. Route progress is credited ONLY inside the leg cylinder (m <= 1) and
+                       graded by centrality: credit += (s - s_max) x (1 - m) for new forward distance (s > s_max, the
+                       high-water mark). s_max advances inside or outside the cylinder, so distance flown off the track
+                       is forfeited for good and going back and forth pays nothing. Each step's credit is capped at the distance
+                       actually flown, so a shortcut that skips waypoints never pays for the route it skipped.
 
 Route sources:
   fdr_route(...)    hudson: Sully's FDR ground track and altitude, resampled every `spacing_m` along track
@@ -51,6 +59,7 @@ class Route:
         self.captured_idx: list[int] = []
         self.last_credit = self.credit_total = 0.0
         self._prev = self.start_xy.copy()
+        self._track_init(float(self.start_xy[0]), float(self.start_xy[1]), float(self.pts[0, 2]))
 
     @property
     def capturable(self) -> int:
@@ -70,6 +79,58 @@ class Route:
             self.idx += 1
         self.skipped = self.idx
         self._prev = np.array([x, y], dtype=np.float64)
+        self._track_init(x, y, h_ft)
+
+    # ------------------------------------------------------------------------------------------------------------------
+    # v3.2: leg cylinder + high-water-mark progress
+    # ------------------------------------------------------------------------------------------------------------------
+    def _track_init(self, x: float, y: float, h_ft: float) -> None:
+        """Track polyline Q = takeover pose + the waypoints still ahead; leg i of Q ends at waypoint skipped + i."""
+        self.q = np.vstack([[x, y, max(h_ft, 0.0)], self.pts[self.skipped:]])
+        seg = np.linalg.norm(np.diff(self.q[:, :2], axis=0), axis=1)
+        self.q_cum = np.concatenate([[0.0], np.cumsum(seg)])
+        self.track_len_m = max(float(self.q_cum[-1]), 1.0)
+        self.s_max = 0.0
+        self.track_credit_m = 0.0
+        self.last_xtk_m = self.last_dh_ft = self.last_miss = 0.0
+        self.last_s_m = 0.0
+        self._track_prev = np.array([x, y], dtype=np.float64)
+
+    def track(self, x: float, y: float, h_ft: float) -> tuple[float, float, float, float]:
+        """(s, xtk, dh, miss) on the current leg. s = along-route position (m from takeover, clipped to the leg),
+        xtk = signed lateral offset (+ = right of the leg), dh = own height - the leg's height there (+ = above),
+        miss = sqrt((xtk / capture_lateral_m)^2 + (dh / capture_alt_ft)^2)."""
+        i = min(max(self.idx - self.skipped, 0), len(self.q) - 2)
+        a, b = self.q[i], self.q[i + 1]
+        d = b[:2] - a[:2]
+        L = float(np.hypot(*d))
+        if L < 1e-6:
+            d, L = self.tan[min(self.idx, self.n - 1)], 1.0
+        u = ((x - a[0]) * d[0] + (y - a[1]) * d[1]) / (L * L)
+        uc = min(max(u, 0.0), 1.0)
+        xtk = ((x - a[0]) * d[1] - (y - a[1]) * d[0]) / L
+        if u < 0.0:     # behind the leg start: the offset is the distance from that point, not from its extension
+            xtk = math.copysign(math.hypot(x - a[0], y - a[1]), xtk if xtk != 0.0 else 1.0)
+        elif u > 1.0:
+            xtk = math.copysign(math.hypot(x - b[0], y - b[1]), xtk if xtk != 0.0 else 1.0)
+        dh = h_ft - (a[2] + uc * (b[2] - a[2]))
+        s = float(self.q_cum[i] + uc * L)
+        return s, float(xtk), float(dh), math.hypot(xtk / self.cap_lat, dh / self.cap_alt)
+
+    def update_track(self, x: float, y: float, h_ft: float) -> float:
+        """Call once per step AFTER update(). Returns the progress credit of this step (m of route, graded)."""
+        s, xtk, dh, miss = self.track(x, y, h_ft)
+        flown = math.hypot(x - self._track_prev[0], y - self._track_prev[1])
+        self._track_prev = np.array([x, y], dtype=np.float64)
+        gain = 0.0
+        if s > self.s_max:
+            # capped at the distance flown this step: a jump in s (a shortcut that re-syncs past skipped waypoints)
+            # never pays for the route it skipped
+            gain = min(s - self.s_max, flown) * max(0.0, 1.0 - miss)
+            self.s_max = s
+        self.track_credit_m += gain
+        self.last_s_m, self.last_xtk_m, self.last_dh_ft, self.last_miss = s, xtk, dh, miss
+        return gain
 
     def update(self, x: float, y: float, h_ft: float) -> tuple[int, int]:
         p0 = self._prev

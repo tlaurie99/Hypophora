@@ -10,7 +10,7 @@
 # Helpers: clip(x,lo,hi), interp(x,xs,ys) (piecewise linear, clamped at the ends), exp, sqrt, abs, max, min, bool.
 
 spec: us1549_reward
-version: 3.1   # v3.1 (2026-11-23): graded waypoint capture credit, Hudson success gates +5 %. v3.0 (2026-11-23, branch waypoints): single `waypoints` stage, waypoint route the whole way, only capture + route progress + terminal + bank/overspeed/g penalties (see stages.waypoints). v2.4 (2026-11-23, branch two-phase): stabilising bonuses in navigation for the two-phase curriculum, see changes_v2_4. v2.3 (2026-11-22): 3D FAP -> touchdown progress reward, see changes_v2_3. v2.2: single goal per cell, see changes_v2_2. v2 (reward designer, after attempt 1) + v2.1 fixes from the adversarial code review (see changes_after_review)
+version: 3.2   # v3.2 (2026-11-24, human): route_progress only inside a cylinder around the current leg, graded by centrality and capped at the distance flown; new route_tracking potential on the normalised miss from the leg; observation shows three waypoints ahead (see stages.waypoints). v3.1 (2026-11-23): graded waypoint capture credit, Hudson success gates +5 %. v3.0 (2026-11-23, branch waypoints): single `waypoints` stage, waypoint route the whole way, only capture + route progress + terminal + bank/overspeed/g penalties (see stages.waypoints). v2.4 (2026-11-23, branch two-phase): stabilising bonuses in navigation for the two-phase curriculum, see changes_v2_4. v2.3 (2026-11-22): 3D FAP -> touchdown progress reward, see changes_v2_3. v2.2: single goal per cell, see changes_v2_2. v2 (reward designer, after attempt 1) + v2.1 fixes from the adversarial code review (see changes_after_review)
 env_spec: rl_utils/envs/us1549_env_spec.yaml
 scenario: scenario/us1549/scenario.yaml
 
@@ -177,7 +177,12 @@ inputs:   # every key used below, from info["reward_inputs"] (rl_utils/envs/us15
   wp_capture_credit_now: "v3.1: graded credit of the capture on this step, in [0,1]: 1 - sqrt((miss/400 m)^2 + (height error/300 ft)^2), floored at 0 (1 on the route point, 0 at the edge of the capture ellipse); 0 if nothing was captured"
   wp_d3_m: "v3: m, 3D distance to the current waypoint"
   route_remaining_m: "v3: m, 3D distance to the current waypoint + the route length after it (0 when all are passed)"
-  route_start_remaining_m: "v3: m, route_remaining_m at takeover (normaliser of route_progress)"
+  route_start_remaining_m: "v3: m, route_remaining_m at takeover (v3.0-3.1 normaliser of route_progress; kept for reporting)"
+  route_track_len_m: "v3.2: m, horizontal length of the track from the takeover pose through every waypoint still ahead (normaliser of route_progress)"
+  route_credit_m: "v3.2: m, graded on-track progress so far: sum over steps of min(new forward distance along the route, distance flown) x (1 - wp_miss_norm), only while wp_miss_norm <= 1 (common/route.py update_track)"
+  wp_xtk_m: "v3.2: m, signed lateral offset from the current leg (+ = right); beyond the leg's ends, the distance from that end"
+  wp_dh_ft: "v3.2: ft, own AGL minus the leg's height at the closest point on the leg (+ = above)"
+  wp_miss_norm: "v3.2: sqrt((wp_xtk_m / 400 m)^2 + (wp_dh_ft / 300 ft)^2); <= 1 is inside the leg cylinder (the same ellipse as a waypoint capture)"
   touchdown: "bool, first ground/water contact has happened"
   td_sink_rate_fpm: "ft/min at first contact (None before)"
   td_pitch_deg: "deg at first contact"
@@ -201,6 +206,7 @@ parameters:
   gamma_decision:     {value: 0.998,  unit: "per decision", tag: "[env] trainer", src: "S13: rl_utils/configs/us1549_train.yaml ppo.gamma"}
   action_repeat:      {value: 2,      unit: "env steps per decision", tag: "[env] trainer", src: "S13: control.action_repeat"}
   decision_dt_s:      {value: 0.2,    unit: s,   tag: "[env] derived", src: "0.1 s control step x action_repeat"}
+  track_miss_cap:     {value: 4.0,    unit: "-", tag: "[A] design", src: "v3.2 (2026-11-24): route_tracking potential saturates at 4x the cylinder (1,600 m / 1,200 ft off the leg): beyond that there is no gradient, so a flight far off the route is not dominated by this term"}
   gamma_shape:        {value: 0.9989995, unit: "per env step", tag: "[A] design", src: "= gamma_decision^(1/action_repeat) (0.998^0.5). Discount used inside the potential-shaping difference so shaping is exact under the trainer's discount (change F5)."}
   tau_max:            {value: 2.0,    unit: "-", tag: "[A] design", src: "cap on the time-neutral terminal factor: keeps face values <= 2 x W; tau is exact up to T_nom + 69 s = 280.8 s, beyond the longest flight the sim can sustain (S14, S11)"}
   sev_span_fpm:       {value: 4500.0, unit: fpm, tag: "[A] design", src: "severity multiplier on the uncontrolled-ending penalty reaches 1.5 at crash_vs_fpm + 4500 = 6000 fpm (100 fps, 8x Sully's survived 12.5 fps [V S2]). Reason: graded penalty, see derived.severity"}
@@ -586,7 +592,8 @@ stages:
       overspeed: -1.0
       load_factor: -1.0
       waypoint_capture: 4.0                  # 1. total over the route if every waypoint is captured
-      route_progress: 2.0                    # 2. total from the start to the touchdown point
+      route_progress: 2.0                    # 2. total from the start to the touchdown point, only if flown dead on the track (v3.2: cylinder, graded)
+      route_tracking: 2.0                    # 2b. v3.2 potential: -2 x min(miss, 4) / 4, settled at contact (policy-invariant: guides back to the track, cannot be farmed)
     terms:
       waypoint_capture:
         type: event
@@ -594,14 +601,20 @@ stages:
         active_when: "True"
         formula: "float(wp_capture_credit_now) / max(wp_capturable, 1)"
         why: "v3.1 (human, 2026-11-23): GRADED -- a waypoint passed exactly on the route point pays its full share, falling linearly with the normalised elliptical miss sqrt((lateral/400 m)^2 + (height/300 ft)^2) to 0 at the edge, so the bonus pulls toward the path instead of a flat box with cliff edges (Sully analysis). Paid when a waypoint is passed within WP_CAPTURE_LATERAL_M (400 m) horizontally and WP_CAPTURE_ALT_FT (300 ft) of its height. A pass outside the tolerance pays nothing and the route moves on to the next waypoint anyway (human, 2026-11-23). Normalised by the capturable waypoints (all but the touchdown point, minus those behind the aircraft at takeover). Review B M1: in TEB the route height follows a reachable 1:16 glide and reaches 0 ft before the runway, so the last waypoints there cannot be captured: TEB cannot earn the full 4 (that is the NTSB infeasibility, stated honestly)."
+      route_tracking:
+        type: potential
+        unit: "Phi = -min(normalised miss from the current leg, P.track_miss_cap) / P.track_miss_cap, in [-1, 0]"
+        active_when: "True"
+        formula: "-min(wp_miss_norm, P.track_miss_cap) / P.track_miss_cap"
+        why: "v3.2 (human, 2026-11-24): cross-track (and height) error. Each step pays w x (gamma x Phi_t - Phi_(t-1)): drifting away from the track costs, coming back pays, out to 4x the cylinder, so the agent gets a signal between waypoints and a way back once it has left the cylinder (where route_progress pays nothing). It is POTENTIAL shaping (settled to 0 at contact, Ng et al. 1999), not a per-second penalty: a per-second cross-track penalty would make ending the flight early pay (a gentle contact off the target costs nothing), and this one cannot be farmed by circling. Staying on the track is paid by route_progress (graded by the same miss)."
       route_progress:
         type: progress
         single_segment: true
-        unit: "closeness C = 1 - remaining route / remaining route at takeover"
+        unit: "C = graded on-track route distance / track length (0 at takeover, 1 = the whole route flown dead on the track)"
         active_when: "True"
         segment: "0"
-        formula: "1.0 - route_remaining_m / route_start_remaining_m"
-        why: "Remaining route = 3D distance to the current waypoint + the route length after it. Non-cancelling w x (C_t - C_(t-1)), so the episode total depends only on where the flight ENDS (path-independent: no farming by circling or by skipping waypoints sideways, triangle inequality). A controlled success is settled to the full 1 - C0. Closed at the first contact."
+        formula: "route_credit_m / route_track_len_m"
+        why: "v3.2 (human, 2026-11-24): progress counts ONLY inside a cylinder around the current leg (400 m lateral x 300 ft vertical, the capture ellipse), graded by 1 - miss so the centre pays most, for NEW forward distance along the route (high-water mark: back-and-forth pays nothing, distance flown outside the cylinder is forfeited) and capped at the distance actually flown that step (a shortcut that re-syncs past waypoints never pays for the route it skipped). The v3.0 closeness (3D offset + route length after the closest point) paid for leaving the route: in the 2026-11-23 round hudson-nodelay flew 5-6 km off Sully's track and still collected ~1.0 of 2. A controlled success still settles the term to its maximum. v3.0 note: Remaining route = 3D distance to the current waypoint + the route length after it. Non-cancelling w x (C_t - C_(t-1)), so the episode total depends only on where the flight ENDS (path-independent: no farming by circling or by skipping waypoints sideways, triangle inequality). A controlled success is settled to the full 1 - C0. Closed at the first contact."
     advance_when:
       final_stage: true
       window: {episodes: 100, source: "training episodes, last 100"}
