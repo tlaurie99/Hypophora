@@ -2,9 +2,11 @@
 
     env = Env(variant="hudson" | "lga" | "teb", fairness="nodelay" | "delay35", seed=None)
 
-Chip (the agent) flies the sidestick (pitch, roll) and the flap lever. Everything else is automated: APU start,
-ditching switch, landing gear, ground spoilers, brakes and nosewheel steering. A simplified Airbus "normal law"
-(common/fbw.py) sits between the stick and JSBSim's surfaces. The env computes NO reward (placeholder 0.0): the
+Chip (the agent) commands autopilot SETPOINTS (pitch attitude, course, roll feed-forward) and the flap lever
+(branch pid-autopilot). A Beard & McLain successive-loop-closure PID autopilot (common/autopilot.py) turns them into
+aileron/elevator commands; the aircraft file's yaw damper handles the rudder. The simplified Airbus "normal law"
+(common/fbw.py) is still used for the replayed decision-delay window (real crew's sidestick) and the ground roll.
+Everything else is automated: APU start, ditching switch, landing gear, ground spoilers, brakes and nosewheel steering. The env computes NO reward (placeholder 0.0): the
 RewardDesigner's wrapper reads `info["reward_inputs"]`. See rl_utils/envs/us1549_env_spec.yaml for the full contract.
 
 Reusable parts live in rl_utils/envs/common/ (JSBSim wrapper, FBW layer, failure injection, human factors, geometry).
@@ -20,6 +22,7 @@ import numpy as np
 from gymnasium import spaces
 
 from .common.failure_injection import Apu, EngineOut, apply_failures, update_failures
+from .common.autopilot import Autopilot, AutopilotParams
 from .common.fbw import NormalLawParams, SidestickNormalLaw
 from .common.geo import FT_TO_M, GeoFrame, RunwayGeom, bearing_deg, corridor_polygon, point_in_polygon, wrap180
 from .common.human_factors import ActionDelay, FdrReplay, HumanFactors, ObservationNoise
@@ -112,9 +115,23 @@ CORE_OBS = (
     ("alpha_prot_margin_deg", "deg", -30.0, 30.0),
     ("on_ground", "0/1", 0.0, 1.0),
     ("last_action_pitch", "-", -1.0, 1.0),
-    ("last_action_roll", "-", -1.0, 1.0),
+    ("last_action_course", "-", -1.0, 1.0),
     ("last_action_flaps", "-", -1.0, 1.0),
+    ("last_action_roll_ff", "-", -1.0, 1.0),
 )
+# Action -> autopilot setpoints (branch pid-autopilot). [A] ranges:
+#   a[0] pitch:   theta_c = AP_PITCH_RANGE_DEG * a                         (-15 .. +15 deg pitch attitude)
+#   a[1] course:  chi_c   = route leg course + AP_COURSE_RANGE_DEG * a      (ground track; 0 = parallel to the leg)
+#   a[2] flaps:   lever rate (unchanged)
+#   a[3] roll ff: phi_ff  = AP_ROLL_FF_RANGE_DEG * a, added to the course loop's bank command
+# The course is relative to the current route leg so the setpoint has no 0/360 wrap and 0 is a sensible default.
+AP_PITCH_RANGE_DEG = 15.0
+AP_COURSE_RANGE_DEG = 90.0
+AP_ROLL_FF_RANGE_DEG = 30.0
+N_ACTIONS = 4
+# control_mode="sidestick" keeps the pre-autopilot interface for the physics/reward regression tests and scripted pilots:
+# a = [stick pitch, stick roll, flap lever rate, (unused)] through the FBW normal law; a 3-wide action is zero-padded.
+CONTROL_MODES = ("autopilot", "sidestick")
 TARGET_BOUNDS = {
     "valid": (0.0, 1.0),
     "distance_km": (0.0, 100.0),
@@ -205,6 +222,7 @@ class Us1549Env(gym.Env):
         touchdown_pitch_margin_deg: float = 4.0,
         scenario_root: str | Path | None = None,
         aircraft: str = "A320_us1549",
+        control_mode: str = "autopilot",
     ):
         super().__init__()
         self.variant_name = variant
@@ -216,6 +234,9 @@ class Us1549Env(gym.Env):
         self.max_time_s = max_time_s
         self.altitude_mode = altitude_mode
         self.aircraft = aircraft
+        if control_mode not in CONTROL_MODES:
+            raise ValueError(f"control_mode={control_mode!r}: expected one of {CONTROL_MODES}")
+        self.control_mode = control_mode
         self._pending_seed = seed
 
         self.scn, self.var, self.scn_dir = load_scenario(EPISODE, variant, scenario_root)
@@ -241,7 +262,7 @@ class Us1549Env(gym.Env):
         low = np.array([f[2] for f in fields], dtype=np.float32)
         high = np.array([f[3] for f in fields], dtype=np.float32)
         self.observation_space = spaces.Box(low, high, dtype=np.float32)
-        self.action_space = spaces.Box(-1.0, 1.0, shape=(3,), dtype=np.float32)  # [pitch, roll, flap lever]
+        self.action_space = spaces.Box(-1.0, 1.0, shape=(N_ACTIONS,), dtype=np.float32)  # [pitch, course, flap lever, roll ff]
 
         self.sim: JsbsimSim | None = None
         self._rng = np.random.default_rng(seed)
@@ -330,14 +351,16 @@ class Us1549Env(gym.Env):
         apply_failures(self.sim, self.failures)
         self.fbw = SidestickNormalLaw(self.sim, NormalLawParams())
         self.fbw.initialise()
+        self.ap = Autopilot(self.sim, AutopilotParams())
+        self.ap_cmd: tuple[float, float, float] | None = None
 
-        self.delay = ActionDelay(self.hf.reaction_delay_s, self.control_dt, np.array([0.0, 0.0, 0.0]))
+        self.delay = ActionDelay(self.hf.reaction_delay_s, self.control_dt, np.zeros(N_ACTIONS))
         self.gear_cmd = 0.0
         self.ditching_switch = 0
         self.step_count = 0
         self.t_s = 0.0
-        self.last_action = np.zeros(3, dtype=np.float32)
-        self.prev_action = np.zeros(3, dtype=np.float32)
+        self.last_action = np.zeros(N_ACTIONS, dtype=np.float32)
+        self.prev_action = np.zeros(N_ACTIONS, dtype=np.float32)
         self.agent_in_control = self.hf.decision_delay_s <= 0
         self.td: dict | None = None            # touchdown record (first ground/water contact)
         self.rollout: dict | None = None       # runway rollout bookkeeping
@@ -362,6 +385,11 @@ class Us1549Env(gym.Env):
                 self._update_history(force=False)
             self.agent_in_control = True
             self.phase = "agent"
+        # hand-over to the autopilot: bumpless (elevator integrator = the FBW's current elevator, course integrator =
+        # current bank so a zero course error keeps the present bank until the course loop takes over)
+        self.ap.initialise(elevator_cmd_norm=-self.fbw.last_pitch_up)
+        self.ap.course_from_roll.reset(float(np.clip(self.sim["attitude/phi-rad"],
+                                                     self.ap.course_from_roll.lo, self.ap.course_from_roll.hi)))
 
         self._update_history(force=True)
         self.goal_phase = 0
@@ -375,11 +403,18 @@ class Us1549Env(gym.Env):
         return obs, info
 
     def step(self, action):
-        action = np.clip(np.asarray(action, dtype=np.float32).reshape(3), -1.0, 1.0)
+        action = np.asarray(action, dtype=np.float32).reshape(-1)
+        if self.control_mode == "sidestick" and action.size == 3:
+            action = np.append(action, np.float32(0.0))
+        action = np.clip(action.reshape(N_ACTIONS), -1.0, 1.0)
         applied = self.delay.push(action)
         self.prev_action, self.last_action = self.last_action, action
         lever = self._flap_lever_from_action(float(applied[2]))
-        self._advance(float(applied[0]), float(applied[1]), lever)
+        if self.control_mode == "autopilot":
+            self.ap_cmd = self.setpoints_from_action(applied)
+            self._advance(0.0, 0.0, lever, ap_cmd=self.ap_cmd)
+        else:
+            self._advance(float(applied[0]), float(applied[1]), lever)
         self.step_count += 1
         self._update_history(force=False)
         self._update_aim()
@@ -394,6 +429,13 @@ class Us1549Env(gym.Env):
         obs = self._observation()
         info = self._info(terminated=terminated or truncated)
         return obs, 0.0, terminated, truncated, info
+
+    def setpoints_from_action(self, a) -> tuple[float, float, float]:
+        """(theta_c_deg, chi_c_deg, phi_ff_deg) for the autopilot from a [-1, 1] action (see AP_* constants)."""
+        theta_c = AP_PITCH_RANGE_DEG * float(a[0])
+        chi_c = (self.route.leg_heading_deg() + AP_COURSE_RANGE_DEG * float(a[1])) % 360.0
+        phi_ff = AP_ROLL_FF_RANGE_DEG * float(a[3])
+        return theta_c, chi_c, phi_ff
 
     def _flap_lever_from_action(self, a: float) -> int:
         """Flap action is a lever *rate*: > +0.5 moves one detent up (more flap), < -0.5 one detent down, otherwise
@@ -577,8 +619,10 @@ class Us1549Env(gym.Env):
         if self.target_type == "water" and not self.ditching_switch and agl < 1500.0 and self.t_s > 30.0:
             self.ditching_switch = 1                              # state flag only (no JSBSim effect)
 
-    def _advance(self, stick_pitch: float, stick_roll: float, lever: int) -> None:
-        """One control step = n_sub JSBSim steps with the FBW layer in the loop."""
+    def _advance(self, stick_pitch: float, stick_roll: float, lever: int,
+                 ap_cmd: tuple[float, float, float] | None = None) -> None:
+        """One control step = n_sub JSBSim steps. Airborne with `ap_cmd` (agent in control): the PID autopilot tracks
+        the setpoints. Otherwise (replayed crew inputs, or on the ground after touchdown) the FBW layer flies."""
         s = self.sim
         self._set_flap_lever(lever)
         self._automation()
@@ -589,8 +633,11 @@ class Us1549Env(gym.Env):
         for _ in range(self.n_sub):
             if self.td is None and s["position/h-agl-ft"] < 120.0:
                 self._pre_contact = self._snapshot()
-            self.fbw.apply(stick_pitch, stick_roll, self.sim_dt, spoilers=self.on_ground,
-                           heading_err_deg=hdg_err, xtrack_m=xtrack, brake=brake)
+            if ap_cmd is not None and not self.fbw.ground_mode:
+                self.ap.update(ap_cmd[0], ap_cmd[1], ap_cmd[2], self.sim_dt)
+            else:
+                self.fbw.apply(stick_pitch, stick_roll, self.sim_dt, spoilers=self.on_ground,
+                               heading_err_deg=hdg_err, xtrack_m=xtrack, brake=brake)
             s.step()
             if self.td is None and s["gear/wow"] > 0.5:
                 self._on_contact()
@@ -645,11 +692,17 @@ class Us1549Env(gym.Env):
             thrust_lbf=s["propulsion/engine[0]/thrust-lbs"] + s["propulsion/engine[1]/thrust-lbs"],
             weight_lb=s["inertia/weight-lbs"], apu_state=self.apu.state, ditching_switch=self.ditching_switch,
             alpha_prot_deg=a_prot, alpha_max_deg=self.fbw.alpha_max_deg(flap),
-            alpha_prot_active=float(self.fbw.alpha_prot_active), on_ground=float(self.on_ground),
+            alpha_prot_active=float(self.ap.alpha_limited if self.ap_cmd is not None else self.fbw.alpha_prot_active),
+            on_ground=float(self.on_ground),
             wow=s["gear/wow"], agent_in_control=float(self.agent_in_control),
             wind_north_fps=s["atmosphere/wind-north-fps"], wind_east_fps=s["atmosphere/wind-east-fps"],
-            cmd_stick_pitch=float(self.last_action[0]), cmd_stick_roll=float(self.last_action[1]),
-            cmd_flap_lever=float(self.last_action[2]),
+            cmd_pitch=float(self.last_action[0]), cmd_course=float(self.last_action[1]),
+            cmd_flap_lever=float(self.last_action[2]), cmd_roll_ff=float(self.last_action[3]),
+            ap_active=float(self.ap_cmd is not None and not self.fbw.ground_mode),
+            ap_theta_cmd_deg=self.ap.cmd["theta_c_deg"], ap_theta_cmd_eff_deg=self.ap.cmd["theta_c_eff_deg"],
+            ap_course_cmd_deg=self.ap.cmd["chi_c_deg"], ap_course_err_deg=self.ap.cmd.get("course_err_deg", 0.0),
+            ap_phi_ff_deg=self.ap.cmd["phi_ff_deg"], ap_phi_cmd_deg=self.ap.cmd["phi_c_deg"],
+            ap_alpha_limited=float(self.ap.alpha_limited),
         )
         return d
 
@@ -940,7 +993,8 @@ class Us1549Env(gym.Env):
             apu_state=float(self.apu.state), ditching_switch=float(self.ditching_switch),
             elapsed_since_strike_s=self.t_s, agent_in_control=float(self.agent_in_control),
             alpha_prot_margin_deg=st["alpha_prot_deg"] - st["aoa_deg"], on_ground=float(self.on_ground),
-            last_action_pitch=float(a[0]), last_action_roll=float(a[1]), last_action_flaps=float(a[2]),
+            last_action_pitch=float(a[0]), last_action_course=float(a[1]), last_action_flaps=float(a[2]),
+            last_action_roll_ff=float(a[3]),
         )
         self._last_state = st
         return core

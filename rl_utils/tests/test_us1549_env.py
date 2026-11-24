@@ -19,7 +19,7 @@ GT = ROOT / "scenario" / "us1549" / "ground_truth.parquet"
 VARIANTS = ("hudson", "lga", "teb")
 FAIRNESS = ("nodelay", "delay35")
 COMBOS = list(itertools.product(VARIANTS, FAIRNESS))
-ZERO = np.zeros(3, dtype=np.float32)
+ZERO = np.zeros(4, dtype=np.float32)   # autopilot: theta_c 0, course = route leg, no flap, no roll ff; sidestick: neutral
 
 G, KT = 32.174, 1.68781
 GLIDE_WINDOW_S = (60.0, 150.0)
@@ -41,9 +41,9 @@ def run_zero_episode(env: Env, max_steps: int = 6000):
 def test_reset_and_step(variant, fairness):
     env = Env(variant, fairness, seed=1)
     obs, info = env.reset(seed=1)
-    assert obs.shape == env.observation_space.shape == (96,)
+    assert obs.shape == env.observation_space.shape == (97,)
     assert env.observation_space.contains(obs) and np.all(np.isfinite(obs))
-    assert env.action_space.shape == (3,)
+    assert env.action_space.shape == (4,)
     assert {"state", "reward_inputs", "outcome"} <= set(info)
     t0 = info["state"]["t_s"]
     assert t0 == pytest.approx(35.0 if fairness == "delay35" else 0.0, abs=0.2)
@@ -92,7 +92,7 @@ def test_zero_input_glide_matches_fdr():
     # pressure altitude -> geometric on the cold day: x0.92 (ISA-21)
     gt_rate = np.polyfit(d.t_since_strike_s, energy(d.pressure_alt_ft * 0.92, d.airspeed_ind_kt), 1)[0] * 60.0
 
-    rows, info, *_ = run_zero_episode(Env("hudson", "nodelay", seed=0))
+    rows, info, *_ = run_zero_episode(Env("hudson", "nodelay", seed=0, control_mode="sidestick"))
     m = (rows[:, 0] >= a) & (rows[:, 0] <= b)
     assert m.sum() > 100, "episode ended before the comparison window"
     sim_rate = np.polyfit(rows[m, 0], energy(rows[m, 1], rows[m, 2]), 1)[0] * 60.0
@@ -105,7 +105,7 @@ def test_zero_input_glide_matches_fdr():
 
 
 def test_initial_conditions_match_scenario():
-    env = Env("hudson", "nodelay", seed=0)
+    env = Env("hudson", "nodelay", seed=0, control_mode="sidestick")
     obs, info = env.reset(seed=0, options={"eval_mode": True})
     s = info["state"]
     ic = env.ic
@@ -156,8 +156,8 @@ def test_spec_matches_code():
     obs = spec["observation_space"]
     assert obs["targets"]["slots"] == N_TARGET_SLOTS
     assert obs["history"]["seconds"] == HISTORY_LEN and tuple(obs["history"]["channels"]) == HISTORY_CHANNELS
-    assert obs["shape"][0] == len(obs_field_list()) == 96
-    assert spec["action_space"]["shape"] == [3]
+    assert obs["shape"][0] == len(obs_field_list()) == 97
+    assert spec["action_space"]["shape"] == [4]
     assert set(spec["variants"]) == set(VARIANTS)
     env = Env("hudson", "nodelay")
     assert env.action_space.shape == tuple(spec["action_space"]["shape"])
@@ -167,7 +167,7 @@ def test_spec_matches_code():
 def test_flap_glide_ratios_and_vfe():
     """Review B1: flaps must LOWER the glide ratio (FDR CONF 2 ~13.3 at 145 kt), and surfaces respect VFE."""
     KT, G = 1.68781, 32.174
-    env = Env("hudson", "nodelay", seed=0)
+    env = Env("hudson", "nodelay", seed=0, control_mode="sidestick")
 
     def ld(lever, tgt):
         env.reset(seed=0, options={"eval_mode": True, "ic_override": dict(alt_ft=12000, flap_lever=lever, cas_kt=tgt,
@@ -228,7 +228,7 @@ def test_runway_landing_succeeds_in_crosswind():
     crosswind. In the scenario (FDR) wind, scripted landings at TEB must be able to stop on the runway, and no gated
     touchdown may end by leaving the runway side."""
     for variant in ("teb",):       # TEB 19 (tailwind + crosswind) was the failing case in review round 3
-        env = Env(variant, "nodelay", seed=0)
+        env = Env(variant, "nodelay", seed=0, control_mode="sidestick")
         for wind in (None, 19.0):          # scenario (FDR) wind 324/14, and the strongest training wind
             outcomes = []
             for idx in range(len(env.target_slots)):

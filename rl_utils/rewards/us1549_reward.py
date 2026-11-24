@@ -715,7 +715,7 @@ def run_scripted(spec: dict, variant: str, fairness: str, policy: str, stages=ST
 
     P = {k: v["value"] for k, v in spec["parameters"].items()}
     gamma, K = P["gamma_decision"], int(P["action_repeat"])
-    env = Env(variant, fairness, seed=0)
+    env = Env(variant, fairness, seed=0, control_mode="sidestick")   # scripted STICK pilots
     obs, info = env.reset(seed=0, options={"eval_mode": True})
     specs = {st: RewardSpec(variant, st, spec=spec) for st in stages}
     mets = {st: EpisodeMetrics(sp) for st, sp in specs.items()}

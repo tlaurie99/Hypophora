@@ -24,7 +24,7 @@ def test_wrapper_reward_matches_reference_spec_and_summarises():
     assert obs.shape == env.observation_space.shape and np.all(np.abs(obs) <= 1.0)
     total, done, info = 0.0, False, {}
     while not done:
-        obs, r, te, tr, info = env.step(np.zeros(3, dtype=np.float32))
+        obs, r, te, tr, info = env.step(np.zeros(4, dtype=np.float32))
         total += r
         done = te or tr
     s = info["episode_summary"]

@@ -41,7 +41,7 @@ def _setup():
     import pandas as pd
     from rl_utils.envs.us1549_env import Env
     from rl_utils.rewards import us1549_reward as R
-    env = Env("hudson", "nodelay", seed=0, eval_mode=True)
+    env = Env("hudson", "nodelay", seed=0, eval_mode=True, control_mode="sidestick")
     _, info = env.reset(seed=0, options={"eval_mode": True})
     d = pd.read_parquet(env.scn_dir / "ground_truth.parquet")
     d = d[d.t_since_strike_s >= 0.0]
@@ -156,7 +156,7 @@ def sim_job(a):
     from rl_utils.envs.common.human_factors import FdrReplay
     from rl_utils.envs.common.jsbsim_core import DEG
     from rl_utils.rewards import us1549_reward as R
-    env = Env("hudson", "nodelay", seed=seed, eval_mode=True)
+    env = Env("hudson", "nodelay", seed=seed, eval_mode=True, control_mode="sidestick")
     _, info = env.reset(seed=seed, options={"eval_mode": True})
     rep = FdrReplay(env.scn_dir / "ground_truth.parquet")
     spec = R.load_spec()

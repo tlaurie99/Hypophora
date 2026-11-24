@@ -25,7 +25,7 @@ def _pursuit(ri: dict) -> np.ndarray:
 
 
 def _fly(policy: str, max_steps: int = 3000):
-    env = Env("lga", "nodelay", seed=0)
+    env = Env("lga", "nodelay", seed=0, control_mode="sidestick")
     obs, info = env.reset(seed=0, options={"eval_mode": True})
     rs = R.RewardSpec("lga", "navigation")
     rs.reset(info["reward_inputs"])

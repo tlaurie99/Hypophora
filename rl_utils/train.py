@@ -160,6 +160,8 @@ class CurriculumEnv(gym.Wrapper):
         row["phase"] = phase
         if action is not None:
             row.update(action_pitch=float(action[0]), action_roll=float(action[1]), action_flap=float(action[2]))
+            if len(action) > 3:     # pid-autopilot: [pitch, course, flap, roll ff]; action_roll = the course setpoint
+                row.update(action_course=float(action[1]), action_roll_ff=float(action[3]))
         if r is not None:
             row["reward"] = r
             row.update({f"r_{k}": v for k, v in parts.items()})
@@ -203,11 +205,11 @@ class CurriculumEnv(gym.Wrapper):
 
 
 def make_env(episode: str, variant: str, fairness: str, stage: str, seed: int | None, action_repeat: int,
-             eval_mode: bool = False):
+             eval_mode: bool = False, **env_kwargs):
     from stable_baselines3.common.monitor import Monitor
     env_mod = importlib.import_module(f"rl_utils.envs.{episode}_env")
     reward_mod = importlib.import_module(f"rl_utils.rewards.{episode}_reward")
-    env = env_mod.Env(variant, fairness, seed=seed, eval_mode=eval_mode)
+    env = env_mod.Env(variant, fairness, seed=seed, eval_mode=eval_mode, **env_kwargs)
     return Monitor(CurriculumEnv(env, reward_mod, reward_mod.load_spec(), variant, stage, action_repeat))
 
 

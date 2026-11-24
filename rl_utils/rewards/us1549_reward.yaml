@@ -157,7 +157,7 @@ inputs:   # every key used below, from info["reward_inputs"] (rl_utils/envs/us15
   on_ground: "bool"
   alpha_prot_deg: "deg, env FBW threshold (flap dependent)"
   alpha_max_deg: "deg, env FBW maximum alpha (flap dependent)"
-  action_delta: "[d_pitch, d_roll, d_flap] change of the commanded action since the last step, each in -2..2"
+  action_delta: "[d_pitch, d_roll, d_flap(, d_roll_ff)] change of the commanded action since the last step, each in -2..2. Branch pid-autopilot: d_pitch = pitch SETPOINT change, d_roll = course SETPOINT change"
   target_distance_m: "m, to the cell's GOAL threshold (hudson: Sully's aim point, lga: 13, teb: 19; human decision 2026-11-22; was the nearest threshold)"
   target_heading_err_deg: "deg, target heading minus own heading"
   target_cross_track_m: "m, lateral offset from the target's centreline"
