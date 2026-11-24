@@ -248,7 +248,8 @@ def test_flare_law_engage_height_and_direction():
     assert abs(f.engage_height_ft(-25.0) - 200.0) < 1e-9
     assert not f.should_engage(220.0, -25.0) and f.should_engage(195.0, -25.0)
     f.engage(195.0, -25.0, 2.0, 0.0)
-    assert f.active and 2.0 <= f.tau <= 6.0 and not f.should_engage(10.0, -25.0)
+    assert f.active and not f.should_engage(10.0, -25.0)
+    assert abs((-195.0 / f.tau - f.p.td_sink_fps) - (-25.0)) < 1e-6   # continuous start: hdot_c(entry) = entry sink
     th_fast = f.theta_cmd_deg(60.0, -30.0, 0.0)
     f.ie = 0.0
     th_slow = f.theta_cmd_deg(60.0, -2.0, 0.0)
