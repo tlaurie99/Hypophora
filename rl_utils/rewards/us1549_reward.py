@@ -58,6 +58,16 @@ def _interp(x, xs, ys):
 HELPERS = dict(clip=_clip, interp=_interp, exp=math.exp, sqrt=math.sqrt, abs=abs, max=max, min=min, bool=bool, float=float)
 
 
+def potential_terms(spec: dict, stage: str) -> list[str]:
+    """v3.2: ids of the stage's active POTENTIAL terms. They are exempt from the term-dominance rule: their undiscounted
+    episode sum is (1 - gamma_shape) x sum|Phi| > 0 whenever Phi < 0 (an accounting artefact of the discounted
+    difference), while their DISCOUNTED sum is exactly -w x Phi_0 for every policy, so they cannot be farmed."""
+    defs = dict(spec["core"]["terms"])
+    for sn in spec["stages"]:
+        defs.update(spec["stages"][sn].get("terms", {}))
+    return [t for t, w in spec["stages"][stage]["active_weights"].items() if w and defs.get(t, {}).get("type") == "potential"]
+
+
 def load_spec(path: Path = SPEC_PATH) -> dict:
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f)
@@ -535,6 +545,7 @@ def _ladder_return(spec: dict, vn: str, stage: str, tpl: dict, t_end: float, kin
     rs = RewardSpec(vn, stage, spec=spec)
     n_wp = max(int(tpl.get("wp_capturable", 1)), 1)
     R0 = float(tpl.get("route_start_remaining_m", 1.0))
+    L0 = float(tpl.get("route_track_len_m", R0))      # v3.2: on-track progress normaliser
     def A(ri, t):
         if aim is not None:
             d, ph = aim(min(t, t_end))
@@ -542,9 +553,11 @@ def _ladder_return(spec: dict, vn: str, stage: str, tpl: dict, t_end: float, kin
         if route_full:   # review A #5: fly the WHOLE route, capturing every waypoint (evenly spaced) by t_end
             f = min(t / t_end, 1.0)
             ncap = int(math.floor(f * n_wp + 1e-9)) - int(math.floor(max(t - 0.1, 0.0) / t_end * n_wp + 1e-9))
-            ri.update(route_remaining_m=R0 * (1.0 - f), wp_captured_now=ncap, wp_capture_credit_now=float(ncap))   # on the route: credit 1
+            ri.update(route_remaining_m=R0 * (1.0 - f), wp_captured_now=ncap, wp_capture_credit_now=float(ncap),   # on the route: credit 1
+                      route_track_len_m=L0, route_credit_m=L0 * f, wp_miss_norm=0.0, wp_xtk_m=0.0, wp_dh_ft=0.0)
         else:
-            ri.update(route_remaining_m=R0, wp_captured_now=0, wp_capture_credit_now=0.0)
+            ri.update(route_remaining_m=R0, wp_captured_now=0, wp_capture_credit_now=0.0,
+                      route_track_len_m=L0, route_credit_m=0.0, wp_miss_norm=0.0, wp_xtk_m=0.0, wp_dh_ft=0.0)
         return ri
     rs.reset(A(_ideal_air_ri(tpl, 0.0), 0.0))
     n_c = int(round(t_end / 0.1))
@@ -810,7 +823,8 @@ def _env_checks(spec: dict, verbose: bool = True, fairness_list=("nodelay", "del
                 tm = z["terms"][st]
                 tot = sum(abs(v) for v in tm.values())
                 if tot > 0:
-                    pos = {k: v for k, v in tm.items() if v > 0 and k != "survival"}   # same rule as orchestrator/watchdog.py
+                    exempt = {"survival", *potential_terms(spec, st)}            # same rule as orchestrator/watchdog.py
+                    pos = {k: v for k, v in tm.items() if v > 0 and k not in exempt}
                     name, val = max(pos.items(), key=lambda kv: kv[1]) if pos else ("-", 0.0)
                     share = val / tot
                     if verbose and fairness == "nodelay":

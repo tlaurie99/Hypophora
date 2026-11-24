@@ -65,7 +65,7 @@ def test_end_to_end_tiny_run(monkeypatch):   # ~1 min
     assert {m["stage"] for m in lines} == {"waypoints"}
     for m in lines:   # v3: only the four reward kinds, plus the waypoint metrics in the window
         assert set(m["reward_terms"]) == {"uncontrolled_ending_penalty", "bank_limit", "overspeed", "load_factor",
-                                          "waypoint_capture", "route_progress", "terminal_score", "terminal_quality_bonus"}
+                                          "waypoint_capture", "route_progress", "route_tracking", "terminal_score", "terminal_quality_bonus"}
         assert "wp_captured_frac" in m["window"] and "wp_passed_frac" in m["window"]
     # MLP PPO + obs-only VecNormalize + ent_coef/target_kl (train config 2026-11-23): per-update diagnostics and
     # feature probes logged, obs stats saved beside every checkpoint
@@ -242,3 +242,83 @@ def test_env_builds_waypoint_route_for_every_cell():
         assert ri["wp_count"] >= 8 and ri["wp_index"] == 0 and ri["route_remaining_m"] > 5000.0
         assert abs(e.route.pts[-1][2]) < 1e-6                 # the route ends on the surface
         e.close()
+
+
+def test_route_progress_only_inside_the_leg_cylinder():
+    """v3.2 (human, 2026-11-24): progress pays only inside the 400 m x 300 ft cylinder around the current leg, graded by
+    1 - miss, for NEW forward distance (high-water mark), capped at the distance flown (no pay for skipped route)."""
+    from rl_utils.envs.common.route import Route
+    pts = [(0.0, 1000.0, 2000.0), (0.0, 2000.0, 2000.0), (0.0, 3000.0, 2000.0), (0.0, 4000.0, 0.0)]
+
+    def fly(path):
+        r = Route(pts, capture_lateral_m=400, capture_alt_ft=300, pass_max_m=1500, start_xy=path[0][:2])
+        r.reset_progress(*path[0])
+        r.update_track(*path[0])
+        for p in path[1:]:
+            r.update(*p)
+            r.update_track(*p)
+        return r
+
+    ys = np.linspace(0.0, 3000.0, 61)
+    on = fly([(0.0, y, 2000.0) for y in ys])                       # dead on the track and its height
+    assert abs(on.track_credit_m - 3000.0) < 1.0 and on.last_miss < 1e-9
+    half = fly([(0.0, 0.0, 2000.0)] + [(200.0, y, 2000.0) for y in ys[1:]])   # 200 m to the side: miss 0.5 -> half
+    assert abs(half.track_credit_m - 1500.0) < 30.0 and abs(abs(half.last_xtk_m) - 200.0) < 1e-6
+    off = fly([(0.0, 0.0, 2000.0)] + [(600.0, y, 2000.0) for y in ys[1:]])   # outside the cylinder: nothing
+    assert off.track_credit_m < 10.0
+    low = fly([(0.0, 0.0, 2000.0)] + [(0.0, y, 1600.0) for y in ys[1:]])   # 400 ft below the leg: outside vertically
+    assert low.track_credit_m < 1e-6 and low.last_dh_ft < -399.0
+    # back and forth on the track pays each metre once
+    shuttle = [(0.0, y, 2000.0) for y in np.linspace(0, 900, 19)] + [(0.0, y, 2000.0) for y in np.linspace(900, 100, 17)] \
+        + [(0.0, y, 2000.0) for y in np.linspace(100, 900, 17)]
+    assert abs(fly(shuttle).track_credit_m - 900.0) < 1.0
+    # distance flown outside the cylinder is forfeited even after coming back
+    detour = [(0.0, y, 2000.0) for y in np.linspace(0, 500, 11)] + [(800.0, y, 2000.0) for y in np.linspace(550, 1500, 20)] \
+        + [(0.0, y, 2000.0) for y in np.linspace(1550, 3000, 30)]
+    d = fly(detour)
+    assert abs(d.track_credit_m - 2000.0) < 1.0           # 500 + 50 (the step back in) + 1450; the 950 m off track pays 0
+    # one step that crosses a far waypoint's line (re-sync past skipped waypoints) pays at most the distance flown
+    jump = fly([(0.0, 0.0, 2000.0), (0.0, 900.0, 2000.0), (0.0, 2100.0, 2000.0)])
+    assert jump.idx == 2 and jump.track_credit_m <= 2100.0 + 1e-6
+
+
+def test_observation_shows_three_waypoints_ahead():
+    from rl_utils.envs.us1549_env import Env
+    e = Env("lga", "nodelay", seed=0, eval_mode=True)
+    o, info = e.reset()
+    names = e.obs_names
+    for k in ("wp", "wp_next", "wp_next2"):
+        assert f"{k}_distance_km" in names and f"{k}_bearing_rel_deg" in names and f"{k}_height_err_ft" in names
+    v = dict(zip(names, o))
+    assert 0.0 < v["wp_distance_km"] < v["wp_next_distance_km"] < v["wp_next2_distance_km"]
+    ri = info["reward_inputs"]
+    assert ri["route_credit_m"] == 0.0 and ri["route_track_len_m"] > 5000.0 and ri["wp_miss_norm"] < 1.0
+    for _ in range(50):
+        o, r, term, trunc, info = e.step(np.zeros(3, dtype=np.float32))
+    assert info["reward_inputs"]["route_credit_m"] >= 0.0
+    e.close()
+
+
+def test_flyable_waypoint_heights():
+    """v3.2 (human, 2026-11-24): waypoint heights are capped at what the sim's best glide can reach; a flyable nominal
+    path is unchanged; where even the best glide ends below 300 ft the waypoint keeps its (unreachable) nominal height,
+    so it never pays for a low pass short of the target."""
+    from rl_utils.envs.common.route import FLYABLE_FLOOR_FT, flyable_heights
+    short = [(0.0, 1000.0 * i, 0.0) for i in range(1, 9)]                       # 8 km straight, from 2,500 ft at 205 kt
+    pts, info = flyable_heights((0.0, 0.0), 2500.0, 205.0, short, runway=True)
+    assert info["unreachable"] == 0 and pts[-1][2] == 0.0
+    assert all(abs(h - n) < 1e-6 for (_, _, h), n in zip(pts, info["nominal_ft"]))   # flyable: nominal kept
+    far = [(0.0, 1000.0 * i, 0.0) for i in range(1, 31)]                        # 30 km: best glide reaches ~0 ft at 14 km
+    pts, info = flyable_heights((0.0, 0.0), 2500.0, 205.0, far, runway=True)
+    h, av, nom = [p[2] for p in pts], info["avail_ft"], info["nominal_ft"]
+    assert info["unreachable"] > 0
+    for k in range(len(pts) - 1):
+        assert h[k] <= nom[k] + 1e-6
+        if av[k] >= FLYABLE_FLOOR_FT:
+            assert abs(h[k] - min(av[k], nom[k])) < 1e-6                         # capped at the best glide
+        else:
+            assert abs(h[k] - nom[k]) < 1e-6                                     # out of reach: never lowered toward 0
+    # a 35 deg turn glides worse than straight flight (measured table)
+    from rl_utils.envs.common.route import leg_glide_ratios
+    arc = np.array([(1600.0 * (1 - np.cos(a)), 1600.0 * np.sin(a)) for a in np.linspace(0, np.pi, 11)])
+    assert leg_glide_ratios(arc)[3] < 14.5 < leg_glide_ratios(np.array([(0.0, 0.0), (0.0, 1000.0), (0.0, 2000.0)]))[0]

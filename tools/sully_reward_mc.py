@@ -75,6 +75,7 @@ def kinematic(dlat: np.ndarray, dh: np.ndarray, detail: bool = False) -> dict:
     route = copy.deepcopy(env.route)
     route.start_xy = xy[0].copy()
     route.reset_progress(xy[0, 0], xy[0, 1], h[0])
+    route.update_track(xy[0, 0], xy[0, 1], h[0])      # v3.2 leg cylinder
     start_rem = max(route.remaining_m(xy[0, 0], xy[0, 1], h[0]), 1.0)
     rs = R.RewardSpec("hudson", STAGE, spec=g["spec"])
     P = g["spec"]["parameters"]
@@ -89,7 +90,9 @@ def kinematic(dlat: np.ndarray, dh: np.ndarray, detail: bool = False) -> dict:
                   gear_pos=0.0, touchdown=False, outcome=None, outcome_reason=None, terminal_info=None,
                   wp_index=route.idx, wp_count=route.n, wp_skipped=route.skipped, wp_capturable=route.capturable,
                   wp_passed_total=route.passed, wp_captured_total=route.captured,
-                  route_remaining_m=route.remaining_m(xy[i, 0], xy[i, 1], h[i]), route_start_remaining_m=start_rem)
+                  route_remaining_m=route.remaining_m(xy[i, 0], xy[i, 1], h[i]), route_start_remaining_m=start_rem,
+                  route_track_len_m=route.track_len_m, route_credit_m=route.track_credit_m, wp_xtk_m=route.last_xtk_m,
+                  wp_dh_ft=route.last_dh_ft, wp_miss_norm=route.last_miss)
         if last:
             inside = point_in_polygon(xy[i, 0], xy[i, 1], env.river_poly)
             ri.update(touchdown=True, **SULLY_TD, td_in_water_region=inside,
@@ -105,6 +108,7 @@ def kinematic(dlat: np.ndarray, dh: np.ndarray, detail: bool = False) -> dict:
     cum = []
     for i in range(1, n):
         npass, ncap = route.update(xy[i, 0], xy[i, 1], h[i])
+        route.update_track(xy[i, 0], xy[i, 1], h[i])
         ri = ri_at(i, i == n - 1)
         ri.update(wp_passed_now=npass, wp_captured_now=ncap, wp_capture_credit_now=route.last_credit)
         r, parts = rs.step(ri)

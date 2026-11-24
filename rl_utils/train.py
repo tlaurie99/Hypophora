@@ -637,6 +637,8 @@ class Trainer:
                 "eval": {"outcomes": dict(collections.Counter(e["outcome"] for e in ev)),
                          "mean_score": float(np.mean(ev_scores)), "per_seed": ev},
                 "fps": fps, "chunk_fps": chunk_fps, "episodes_total": cb.n_episodes, "wall_s": time.time() - self.t_start,
+                # v3.2: potential shaping is policy-invariant (cannot be farmed); the Watchdog's dominance rule skips it
+                "dominance_exempt": ["survival", *getattr(self.reward_mod, "potential_terms", lambda s, st: [])(self.spec, stage)],
             }
             if line["ep_reward_mean"] is None:
                 line.pop("ep_reward_mean")     # no finished episode yet: don't feed the Watchdog a fake value
