@@ -8,7 +8,7 @@ Reads C:/UE/CanAI_Render/render_request.json (optional):
      "frames": [150, 153],                                   optional: render only this frame range (sequence frames)
      "variants": [{"name": "noclouds", "cvars": ["r.VolumetricCloud 0"]}]}   optional: one job per variant
                                                              (diagnostics / look tests), frames in <sequence>__<name>/
-Frames go to video_editor/us1549/render/frames/<sequence>/; when the queue finishes, each is encoded to
+Frames go to C:/UE/CanAI_Render/Saved/frames/<sequence>/ (outside OneDrive); when the queue finishes, each is encoded to
 video_editor/us1549/render/clips/<sequence>.mp4 with ffmpeg (H.264 CRF 16) and the editor is left open.
 Status: C:/UE/CanAI_Render/Saved/canai_render.json.
 """
@@ -26,6 +26,8 @@ REPO = Path(__file__).resolve().parents[2]
 PROJECT_DIR = Path("C:/UE/CanAI_Render")
 RENDER = REPO / "video_editor" / "us1549" / "render"
 STATUS = PROJECT_DIR / "Saved" / "canai_render.json"
+# intermediate PNGs stay out of OneDrive (GBs per shot); only the encoded clips/ live in the repo tree
+FRAMES = PROJECT_DIR / "Saved" / "frames"
 LEVEL = "/Game/US1549/L_US1549"
 # max_fps caps the engine tick while rendering: Cesium streams in wall-clock time and MRQ would otherwise outrun it
 # prime: render the shot once cheaply (1 sample, frames to frames/_prime) to fill Cesium's disk cache, no encode
@@ -43,7 +45,7 @@ def status(**kw):
 
 
 def encode(seq_name: str, fps: int, first_keep: int = 0) -> str | None:
-    frames = RENDER / "frames" / seq_name
+    frames = FRAMES / seq_name
     pngs = [p for p in sorted(frames.glob("*.png")) if int(p.name.rsplit(".", 2)[1]) >= first_keep]
     if not pngs:
         return None
@@ -103,7 +105,7 @@ def main():
         job.job_name = name
         cfg = job.get_configuration()
         out = cfg.find_or_add_setting_by_class(unreal.MoviePipelineOutputSetting)
-        out_dir = RENDER / "frames" / ("_prime" if req["prime"] else name)
+        out_dir = FRAMES / ("_prime" if req["prime"] else name)
         out.output_directory = unreal.DirectoryPath(out_dir.as_posix())
         out.output_resolution = unreal.IntPoint(*req["resolution"])
         out.file_name_format = "frame.{frame_number}"

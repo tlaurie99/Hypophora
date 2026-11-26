@@ -19,7 +19,7 @@ from __future__ import annotations
 import unreal
 
 FX_DIR = "/Game/US1549/FX"
-FX_VERSION = "v5"
+FX_VERSION = "v7"  # v7: droplets are velocity-aligned streaks; v6: droplet spray, neutral-grey surge, denser smoke
 NOISE_TEX = "/Engine/Functions/Engine_MaterialFunctions02/ExampleContent/Textures/LowResBlurredNoise"
 U = unreal.FXConverterUtilitiesLibrary
 MEL = unreal.MaterialEditingLibrary
@@ -58,26 +58,31 @@ ENUM = {
 }
 
 # Emitter recipes. Units: metres, seconds, m/s (converted to cm below). colour = linear RGBA.
-SMOKE = dict(life=(2.5, 4.5), size=(1.2, 2.2), grow=5.0, speed=(0.5, 2.0), cone=1.0, axis=(0, 0, 1), radius=0.4,
-             drag=0.6, gravity=0.15, color=(0.16, 0.15, 0.14, 0.30))
+# v6 look notes (user review of v5): spray read as puffy steam, surge puffs as brown smudges up close, smoke trails too
+# subtle. Greys are now neutral (v5 had R > G > B = brown); "mat": "drop" = hard-edged sprite for water droplets.
+SMOKE = dict(life=(3.5, 7.0), size=(1.2, 2.2), grow=5.0, speed=(0.5, 2.0), cone=1.0, axis=(0, 0, 1), radius=0.4,
+             drag=0.6, gravity=0.15, color=(0.15, 0.15, 0.155, 0.40))
 SYSTEMS = {
-    "Smoke_Light":  [dict(SMOKE, rate=30, color=(0.22, 0.21, 0.20, 0.22))],
-    "Smoke_Medium": [dict(SMOKE, rate=55, color=(0.17, 0.16, 0.15, 0.35))],
-    "Smoke_Heavy":  [dict(SMOKE, rate=90, color=(0.12, 0.11, 0.10, 0.50))],
-    "Surge": [dict(SMOKE, burst=40, life=(1.8, 3.2), size=(1.5, 3.0), grow=3.5, speed=(3, 9), radius=0.6,
-                   color=(0.07, 0.065, 0.06, 0.55)),
+    "Smoke_Light":  [dict(SMOKE, rate=60, color=(0.20, 0.20, 0.205, 0.32))],
+    "Smoke_Medium": [dict(SMOKE, rate=110, color=(0.15, 0.15, 0.155, 0.48))],
+    "Smoke_Heavy":  [dict(SMOKE, rate=180, color=(0.10, 0.10, 0.105, 0.62))],
+    "Surge": [dict(SMOKE, burst=90, life=(1.2, 2.6), size=(0.6, 1.4), grow=5.0, speed=(4, 12), radius=0.5,
+                   color=(0.09, 0.09, 0.095, 0.42)),
               dict(burst=8, life=(0.08, 0.22), size=(1.2, 2.6), grow=1.6, speed=(2, 6), cone=0.5, axis=(-1, 0, 0),
                    radius=0.3, drag=0.0, gravity=0.0, color=(30.0, 9.0, 1.5, 1.0), flash=True)],
     "Impact": [dict(burst=70, life=(0.6, 1.6), size=(0.04, 0.16), grow=1.0, speed=(6, 22), cone=1.0, axis=(0, 0, 1),
                     radius=0.5, drag=1.5, gravity=1.0, color=(0.09, 0.08, 0.07, 1.0)),
                dict(SMOKE, burst=12, life=(0.8, 1.6), size=(1.0, 1.8), grow=3.0, speed=(2, 6), radius=0.4,
-                    color=(0.35, 0.33, 0.31, 0.35))],
-    "Spray_Heavy": [dict(rate=420, life=(0.9, 2.4), size=(0.8, 2.4), grow=3.0, speed=(7, 22), cone=0.32, axis=(0, 0, 1),
-                         radius=2.5, drag=0.8, gravity=1.0, color=(0.92, 0.94, 0.95, 0.85)),
-                    dict(rate=60, life=(2.0, 4.5), size=(3.0, 6.0), grow=2.5, speed=(1, 5), cone=0.6, axis=(0, 0, 1),
-                         radius=3.0, drag=0.9, gravity=0.05, color=(0.90, 0.92, 0.93, 0.45))],
-    "Spray_Light": [dict(rate=120, life=(0.7, 1.8), size=(0.6, 1.6), grow=2.5, speed=(3, 10), cone=0.3, axis=(0, 0, 1),
-                         radius=2.0, drag=0.8, gravity=1.0, color=(0.92, 0.94, 0.95, 0.7))],
+                    color=(0.35, 0.35, 0.36, 0.35))],
+    # droplets: many, small, short-lived, falling fast (gravity x1.6 reads better than x1 at 30 fps); thin low mist
+    "Spray_Heavy": [dict(rate=1800, life=(0.5, 1.3), size=(0.07, 0.22), grow=1.0, speed=(8, 24), cone=0.30, axis=(0, 0, 1),
+                         radius=2.5, drag=0.4, gravity=1.6, color=(0.97, 0.98, 1.0, 0.95), mat="drop",
+                         stretch=4.0),
+                    dict(rate=35, life=(1.2, 2.8), size=(1.5, 3.5), grow=1.8, speed=(1, 4), cone=0.6, axis=(0, 0, 1),
+                         radius=3.0, drag=0.9, gravity=0.05, color=(0.95, 0.96, 0.98, 0.28))],
+    "Spray_Light": [dict(rate=500, life=(0.4, 1.0), size=(0.05, 0.16), grow=1.0, speed=(3, 11), cone=0.3, axis=(0, 0, 1),
+                         radius=2.0, drag=0.4, gravity=1.6, color=(0.97, 0.98, 1.0, 0.9), mat="drop",
+                         stretch=3.5)],
     "Foam": [dict(rate=70, life=(20.0, 30.0), size=(3.0, 6.0), grow=2.2, speed=(0.0, 0.3), cone=1.0, axis=(0, 0, 1),
                   radius=2.5, flat=True, drag=0.0, gravity=0.0, color=(0.85, 0.88, 0.88, 0.8))],
 }
@@ -88,7 +93,9 @@ def _log(msg):
 
 
 # ------------------------------------------------------------------ materials
-def _material(name: str, flash: bool):
+def _material(name: str, flash: bool, exponent: float = 1.6, noise: tuple = (0.05, 1.6)):
+    """Radial sprite: (1 - 2 * dist)^exponent x blurred noise in [noise]. Low exponent + narrow noise = hard-edged
+    droplet; the default is a soft puff."""
     path = f"{FX_DIR}/{name}_{FX_VERSION}"
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         return unreal.load_asset(path)
@@ -111,7 +118,7 @@ def _material(name: str, flash: bool):
     MEL.connect_material_expressions(dist, "", two, "A")
     om = E(unreal.MaterialExpressionOneMinus, -900, 50); MEL.connect_material_expressions(two, "", om, "")
     sat = E(unreal.MaterialExpressionSaturate, -780, 50); MEL.connect_material_expressions(om, "", sat, "")
-    pw = E(unreal.MaterialExpressionPower, -660, 50); pw.set_editor_property("const_exponent", 1.6)
+    pw = E(unreal.MaterialExpressionPower, -660, 50); pw.set_editor_property("const_exponent", exponent)
     MEL.connect_material_expressions(sat, "", pw, "Base")
     # per-particle noise breakup: soft blurred noise at a random offset
     sc = E(unreal.MaterialExpressionMultiply, -1200, 300); sc.set_editor_property("const_b", 0.45)
@@ -123,7 +130,7 @@ def _material(name: str, flash: bool):
     tex.set_editor_property("texture", unreal.load_asset(NOISE_TEX))
     MEL.connect_material_expressions(off, "", tex, "UVs")
     lrp = E(unreal.MaterialExpressionLinearInterpolate, -660, 330)
-    lrp.set_editor_property("const_a", 0.05); lrp.set_editor_property("const_b", 1.6)
+    lrp.set_editor_property("const_a", noise[0]); lrp.set_editor_property("const_b", noise[1])
     MEL.connect_material_expressions(tex, "R", lrp, "Alpha")
     shape = E(unreal.MaterialExpressionMultiply, -500, 150)
     MEL.connect_material_expressions(pw, "", shape, "A"); MEL.connect_material_expressions(lrp, "", shape, "B")
@@ -223,8 +230,9 @@ def _emitter(sysctx, label: str, r: dict, mats: dict):
     # Non-Uniform mode + "Sprite Size" (vec2) with its edit condition on, both axes from one random float
     _set(init, "Sprite Size Mode", _enum("size", "Non-Uniform"))
     _set(init, "Sprite Size", _v2(_rand(r["size"][0] * 100, r["size"][1] * 100)), True)
-    _set(init, "Sprite Rotation Mode", _enum("rot", "Direct Normalized Angle (0-1)"))
-    _set(init, "Sprite Rotation Angle", _rand(0.0, 1.0))
+    if not r.get("stretch"):  # streaks keep rotation 0 so their long axis stays on the velocity
+        _set(init, "Sprite Rotation Mode", _enum("rot", "Direct Normalized Angle (0-1)"))
+        _set(init, "Sprite Rotation Angle", _rand(0.0, 1.0))
     if r.get("direct_size"):  # diagnostic / fallback: write the attribute itself
         em.set_parameter_directly("Particles.SpriteSize", U.create_script_input_vec2(
             unreal.Vector2D(r["direct_size"] * 100, r["direct_size"] * 100)), CAT.PARTICLE_SPAWN)
@@ -246,17 +254,23 @@ def _emitter(sysctx, label: str, r: dict, mats: dict):
         _set(_module(em, "accel", CAT.PARTICLE_UPDATE), "Acceleration", _vec(0, 0, -980.0 * r["gravity"]))
     if r.get("drag"):
         _set(_module(em, "drag", CAT.PARTICLE_UPDATE), "Drag", _f(r["drag"]))
-    if r.get("grow", 1.0) != 1.0 and not r.get("no_grow"):
+    if r.get("stretch"):  # streak: sprite Y (along velocity) x stretch, X x grow; constant over life
+        sz = _module(em, "size", CAT.PARTICLE_UPDATE)
+        _set(sz, "Scale Sprite Size Mode", U.create_script_input_enum(ENUM["scale"], "Non-Uniform"))
+        _set(sz, "Scale Factor", U.create_script_input_vec2(unreal.Vector2D(r.get("grow", 1.0), r["stretch"])))
+    elif r.get("grow", 1.0) != 1.0 and not r.get("no_grow"):
         sz = _module(em, "size", CAT.PARTICLE_UPDATE)
         _set(sz, "Scale Sprite Size Mode", U.create_script_input_enum(ENUM["scale"], "Uniform"))
         _set(sz, "Uniform Scale Factor", _by_age(1.0, r["grow"]))
     _set(_module(em, "color", CAT.PARTICLE_UPDATE), "Scale Alpha", _by_age(1.0, 0.0))
     _module(em, "solve", CAT.PARTICLE_UPDATE)
     sp = unreal.NiagaraSpriteRendererProperties()
-    sp.set_editor_property("material", mats["flash" if r.get("flash") else "puff"])
+    sp.set_editor_property("material", mats["flash" if r.get("flash") else r.get("mat", "puff")])
     if r.get("flat"):
         sp.set_editor_property("facing_mode", unreal.NiagaraSpriteFacingMode.CUSTOM_FACING_VECTOR)
         sp.set_editor_property("alignment", unreal.NiagaraSpriteAlignment.CUSTOM_ALIGNMENT)
+    elif r.get("stretch"):
+        sp.set_editor_property("alignment", unreal.NiagaraSpriteAlignment.VELOCITY_ALIGNED)
     em.add_renderer("SpriteRenderer", sp)
     # no em.finalize(): the system context finalize applies every emitter's staged modules (calling both added them twice)
     return em
@@ -264,7 +278,8 @@ def _emitter(sysctx, label: str, r: dict, mats: dict):
 
 def build_systems(systems: dict | None = None) -> dict:
     """Create (or reuse) every NS_* system; returns {name: NiagaraSystem}."""
-    mats = {"puff": _material("M_FX_Puff", False), "flash": _material("M_FX_Flash", True)}
+    mats = {"puff": _material("M_FX_Puff", False), "flash": _material("M_FX_Flash", True),
+            "drop": _material("M_FX_Drop", False, exponent=0.45, noise=(0.75, 1.15))}
     out = {}
     for name, recipes in (systems or SYSTEMS).items():
         path = f"{FX_DIR}/NS_{name}_{FX_VERSION}"

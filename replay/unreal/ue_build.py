@@ -373,6 +373,7 @@ def setup_aircraft():
     save_status(rig=rig)
     _state["_pivot"], _state["_bodies"] = pivot, bodies
     setup_fans(pivot, bodies["GearDown"])
+    setup_surfaces(pivot, bodies["GearDown"])
 
 
 def setup_fans(pivot, body):
@@ -441,6 +442,166 @@ def key_fans(seq, rows, fps):
             except TypeError:
                 roll.add_key(unreal.FrameNumber(i), a)
         log(f"fan {side}: {keys[-1] / 360:.0f} revolutions over {len(rows)} frames")
+
+
+# ---------------------------------------------------------------- 2b. moving control surfaces
+# bake_static_gltf: flaps, slats, ailerons and elevators are separate meshes (one glTF, one node per part, origin at
+# the part's pivot) with their motion in a320_static.json "surfaces" (glTF body space). Each hangs from a hub actor at
+# its pivot in the aircraft frame, like the fans; the hub's location + rotation are keyed from the flight row.
+# Sign: the bake's convention is + = trailing edge down (aileron: + = roll right). The sim flights already use it; the
+# FDR's aileron and elevator are + = trailing edge UP (aileron_deg vs roll rate r = -0.21, elevator_deg vs pitch rate
+# r = +0.37; the sims give +0.4..0.7 and -0.1..-0.4).
+SURFACE_SIGN = {"sully_fdr": -1.0}
+# The sim flights write slat_deg = 0 throughout; derive it from flap_deg with the A320 lever schedule
+# (CONF 1+F 18/10, 2 22/15, 3 22/20, FULL 27/35) when a window has flaps but no slats. Disclose.
+SLAT_FROM_FLAP = ((0.0, 0.0), (10.0, 18.0), (15.0, 22.0), (20.0, 22.0), (35.0, 27.0))
+
+
+def _interp(x, pts):
+    if x <= pts[0][0]:
+        return pts[0][1]
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if x <= x1:
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return pts[-1][1]
+
+
+def _qmul(a, b):
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz)
+
+
+def _qrot(q, v):
+    x, y, z, w = _qmul(_qmul(q, (v[0], v[1], v[2], 0.0)), (-q[0], -q[1], -q[2], q[3]))
+    return (x, y, z)
+
+
+def import_parts(tag: str, src: Path):
+    """A multi-mesh bake (one node per part): one import, so the parts share one material/texture set.
+    Returns {asset name: StaticMesh}."""
+    dest = f"{MESH_DIR}/{tag}_{STATIC.get('version', 'v0')}"
+
+    def find():
+        if not unreal.EditorAssetLibrary.does_directory_exist(dest):
+            return {}
+        found = [unreal.EditorAssetLibrary.load_asset(a) for a in unreal.EditorAssetLibrary.list_assets(dest, recursive=True)]
+        return {m.get_name(): m for m in found if isinstance(m, unreal.StaticMesh)}
+    meshes = find()
+    if not meshes:
+        task = unreal.AssetImportTask()
+        task.set_editor_property("filename", str(src))
+        task.set_editor_property("destination_path", dest)
+        task.set_editor_property("automated", True)
+        task.set_editor_property("replace_existing", True)
+        task.set_editor_property("save", True)
+        unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+        meshes = find()
+        log(f"imported {src.name} -> {dest}: {len(meshes)} static meshes")
+    for m in meshes.values():
+        full_detail(m, dest)
+    return meshes
+
+
+def setup_surfaces(pivot, body):
+    _state["_surfaces"] = []
+    info = STATIC.get("surfaces")
+    if not info:
+        log("no separate control surfaces in this bake: flaps stay at the bind pose (FULL)")
+        return
+    meshes = import_parts("Surfaces", REPO / info["gltf"])
+    M, unit, rel = body["M"], body["unit"], body["rel"]
+    for p in info["parts"]:
+        hits = [m for n, m in meshes.items() if n == p["name"] or n.endswith("_" + p["name"])]
+        if len(hits) != 1:
+            raise RuntimeError(f"surface {p['name']}: {len(hits)} meshes match in {sorted(meshes)}")
+        hub = spawn(unreal.StaticMeshActor, f"A320_{p['name']}_Hub")
+        hub.root_component.set_mobility(unreal.ComponentMobility.MOVABLE)
+        hub.attach_to_actor(pivot, "", unreal.AttachmentRule.KEEP_RELATIVE, unreal.AttachmentRule.KEEP_RELATIVE,
+                            unreal.AttachmentRule.KEEP_RELATIVE, False)
+        hub_loc = rel.transform_location(to_mesh(M, unit, p["pivot_m"]))
+        hub.root_component.set_relative_transform(unreal.Transform(location=hub_loc), False, False)
+        part = spawn(unreal.StaticMeshActor, f"A320_{p['name']}")
+        part.static_mesh_component.set_mobility(unreal.ComponentMobility.MOVABLE)
+        part.static_mesh_component.set_static_mesh(hits[0])
+        part.attach_to_actor(hub, "", unreal.AttachmentRule.KEEP_RELATIVE, unreal.AttachmentRule.KEEP_RELATIVE,
+                             unreal.AttachmentRule.KEEP_RELATIVE, False)
+        part.root_component.set_relative_transform(
+            unreal.Transform(location=unreal.Vector(0, 0, 0), rotation=rel.rotation.rotator(), scale=rel.scale3d),
+            False, False)
+        _state["_surfaces"].append((p, hub))
+    log(f"control surfaces: {len(_state['_surfaces'])} parts")
+
+
+def surface_pose(p, r, sign, derive_slats):
+    """(rotation quat xyzw, pivot m) in glTF body space for one part at one flight row."""
+    if p["kind"] == "hinge":
+        deg = sign * p["gain"] * r.get(p["input"], 0.0)
+        h = math.radians(deg) / 2
+        ax = p["axis_m"]
+        return (ax[0] * math.sin(h), ax[1] * math.sin(h), ax[2] * math.sin(h), math.cos(h)), p["pivot_m"]
+    val = r.get(p["input"], 0.0)
+    if p["input"] == "slat_deg" and derive_slats:
+        val = _interp(r.get("flap_deg", 0.0), SLAT_FROM_FLAP)
+    tab = p["table"]
+    k = min(max(val / p["full_deg"], 0.0), 1.0) * (len(tab) - 1)
+    i = min(int(k), len(tab) - 2)
+    f = k - i
+    a, b = tab[i], tab[i + 1]
+    qa, qb = a[1:5], b[1:5]
+    if sum(x * y for x, y in zip(qa, qb)) < 0:
+        qb = [-x for x in qb]
+    q = [x + (y - x) * f for x, y in zip(qa, qb)]
+    n = math.sqrt(sum(x * x for x in q))
+    return tuple(x / n for x in q), [x + (y - x) * f for x, y in zip(a[5:8], b[5:8])]
+
+
+def key_surfaces(seq, rows, fid):
+    parts = _state.get("_surfaces")
+    if not parts:
+        return
+    body = _state["_bodies"]["GearDown"]
+    M, unit, rel = body["M"], body["unit"], body["rel"]
+    relq = (rel.rotation.x, rel.rotation.y, rel.rotation.z, rel.rotation.w)
+    sign = SURFACE_SIGN.get(fid, 1.0)
+    derive = max(r.get("slat_deg", 0.0) for r in rows) == 0.0 and max(r.get("flap_deg", 0.0) for r in rows) > 0.0
+    for p, hub in parts:
+        locs, rots = [], []
+        for r in rows:
+            q, piv = surface_pose(p, r, sign, derive)
+            # glTF -> mesh axes: M is a reflection (det -1), so a rotation about v by a becomes one about -Mv by a
+            v = to_mesh(M, 1.0, q[:3])
+            qm = (-v.x, -v.y, -v.z, q[3])
+            v = _qrot(relq, qm[:3])  # mesh -> aircraft frame (the body's relative rotation)
+            rots.append(unreal.Quat(v[0], v[1], v[2], qm[3]).rotator())
+            locs.append(rel.transform_location(to_mesh(M, unit, piv)))
+        key_part(seq.add_possessable(hub), locs, rots)
+    flap = [r.get("flap_deg", 0.0) for r in rows]
+    log(f"surfaces: {len(parts)} parts keyed over {len(rows)} frames, flaps {min(flap):.0f}..{max(flap):.0f} deg, "
+        f"surface sign {sign:+.0f}, slats {'from the flap schedule' if derive else 'from slat_deg'}")
+
+
+def key_part(binding, locs, rots, eps=0.02):
+    """Transform keys, skipping frames where nothing moved more than eps (cm / deg) since the last key; scale keyed
+    to 1 (unkeyed channels of a new section can default to 0)."""
+    sec = binding.add_track(unreal.MovieScene3DTransformTrack).add_section()
+    sec.set_range(0, len(locs))
+    by = {str(c.get_editor_property("channel_name")): c for c in sec.get_all_channels()}
+    for name in ("Scale.X", "Scale.Y", "Scale.Z"):
+        if name in by:
+            by[name].add_key(unreal.FrameNumber(0), 1.0)
+    ch = [by[n] for n in ("Location.X", "Location.Y", "Location.Z", "Rotation.X", "Rotation.Y", "Rotation.Z")]
+    vals = [(l.x, l.y, l.z, r.roll, r.pitch, r.yaw) for l, r in zip(locs, rots)]
+    last = None
+    for i, v in enumerate(vals):
+        nxt = vals[i + 1] if i + 1 < len(vals) else None
+        if last is not None and nxt is not None and max(abs(a - b) for a, b in zip(v, last)) < eps \
+                and max(abs(a - b) for a, b in zip(nxt, last)) < eps:
+            continue
+        for c, x in zip(ch, v):
+            c.add_key(unreal.FrameNumber(i), x)
+        last = v
 
 
 def engine_world(tag: str, side: str):
@@ -930,6 +1091,7 @@ def build_sequence(fid: str, req: dict, roll_sign: float):
     key_transform(seq.add_possessable(_state["_pivot"]), 0, range(n), locs, rots)
     key_gear(seq, rows)
     key_fans(seq, rows, fps)
+    key_surfaces(seq, rows, fid)
     if req.get("fx", True):
         add_birds(seq, rows, fps, off)
         add_fx(seq, rows, fps, off, site)
