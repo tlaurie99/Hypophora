@@ -49,3 +49,13 @@ Thumbs.db
 desktop.ini
 *.tmp
 *~
+
+# test / coverage / type-checker output (from GitHub's Python template)
+*.so
+*.egg
+htmlcov/
+coverage.xml
+*.cover
+*.lcov
+dmypy.json
+ipython_config.py
