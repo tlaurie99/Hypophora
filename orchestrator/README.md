@@ -19,6 +19,12 @@ python -m orchestrator.cli graph                     # Mermaid diagram of the gr
 ```
 State is checkpointed in `checkpoints.sqlite` (one thread per episode), so you can stop at any gate and come back days later.
 
+## Spend guards and phone alerts
+Limits live under `limits:` in `config/models.yaml`.
+- **Budget cap** (`episode_budget_usd`): before each LLM node, the episode's spend (from `cost_log.jsonl`) is checked; at or over the cap the graph stops at `gate_budget`. A running agent is also abandoned the moment a call reaches the cap. Approve with a number as feedback (`40`) to set a new cap, or leave it empty to add `budget_raise_usd`.
+- **Step caps**: `agent_steps` per tool-using agent, `graph_steps` per start/resume/watch.
+- **Alerts** via [ntfy](https://ntfy.sh): install the app, subscribe to a long random topic, add `NTFY_TOPIC=<topic>` to `.env`, then `python -m orchestrator.cli notify-test`. You get pinged when a gate/question is waiting, at every `notify_every_usd` of spend, at 80% of the cap, when the cap is hit, and when the watcher stops or crashes.
+
 ## Layout
 | File | Role |
 |---|---|
@@ -27,7 +33,8 @@ State is checkpointed in `checkpoints.sqlite` (one thread per episode), so you c
 | `gates.py` | Human gates and interview prompts (interrupt-only nodes) |
 | `agents.py` | `run_agent` (tool-using, frontier) and `one_shot` (pre-loaded context, local) |
 | `tools.py` | File/python/fetch tools, confined to the project root |
-| `llm.py` + `config/models.yaml` | Node → tier → model mapping |
+| `llm.py` + `config/models.yaml` | Node → tier → model mapping, spend/step limits |
+| `costs.py` / `budget.py` / `notify.py` | Per-call cost log, episode budget gate, ntfy phone alerts |
 | `nodes/` | Node implementations, one file per stage |
 | `watchdog.py` | Rule-based training monitor (no LLM), one process per run |
 | `prompts/` | System prompts. Frontier agents also receive `autoBuild.md` |

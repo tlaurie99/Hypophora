@@ -1,0 +1,26 @@
+{
+  "model": "airbus_a320_indonesian_presidential_livery/scene_plain.gltf",
+  "license": "CC-BY-4.0, drcrazzie (see the model's license.txt for the credit line)",
+  "measured_from": "glTF skinned bind pose, 2026-11-24 (replay strike/rig analysis)",
+  "gltf_axes": {"forward": "-Z", "up": "+Y", "right": "+X", "origin": "ground level under the main gear, gear down"},
+  "dimensions_m": {"span": 34.11, "length": 37.76, "height": 11.9},
+  "cg_gltf_m": [0.0, 2.96, -1.33],
+  "cg_note": "height = sim CG above ground at gear-down contact (9.7 ft); 1.5 m ahead of the main gear",
+  "body_points_m": {
+    "_frame": "aircraft body frame relative to the CG: [fwd, right, up]",
+    "Engine_L_Intake": [4.07, -5.9, -1.19],
+    "Engine_R_Intake": [4.07, 5.9, -1.19],
+    "FlapTrack_L3": [-2.8, -9.0, -0.7]
+  },
+  "bones": {
+    "fan": ["Engine.L_082", "Engine.R_083"],
+    "slats": ["FrontFlapsA.L_050", "FrontFlapsA2.L_051", "FrontFlapsB.L_052", "FrontFlapsB2.L_053",
+              "FrontFlapsA.R_054", "FrontFlapsA2.R_055", "FrontFlapsB.R_056", "FrontFlapsB2.R_057"],
+    "flaps": ["BackFlapsA.L_070", "BackFlapsA2.L_071", "BackFlapsB2.L_072", "BackFlapsB.L_073",
+              "BackFlapsA.R_074", "BackFlapsA2.R_075", "BackFlapsB2.R_076", "BackFlapsB.R_077"],
+    "ailerons_L": ["FrontAileron.L_078", "BackAileron.L_080"],
+    "ailerons_R": ["FrontAileron.R_079", "BackAileron.R_081"],
+    "spoilers": ["AirBrake.L_084", "AirBrake2.L_085", "AirBrake.R_086", "AirBrake2.R_087"],
+    "gear": "animation A320|A320Action.002 (gear extension); no elevator or rudder bones"
+  }
+}

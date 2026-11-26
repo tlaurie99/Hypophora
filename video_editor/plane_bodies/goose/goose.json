@@ -1,0 +1,13 @@
+{
+ "shoulder_m_gltf": [
+  0.08,
+  0.05,
+  0.11
+ ],
+ "note": "wing origin at shoulder; mirror z for the left wing",
+ "wingbeat_hz": 2.8,
+ "flap_amplitude_deg": [
+  -25,
+  40
+ ]
+}

@@ -31,7 +31,7 @@ def env_builder(state: EpisodeState) -> dict:
         + (f"\nThe previous smoke test FAILED:\n{state['last_error']}\n" if state.get("last_error") else "")
         + feedback(state, "gate_env_help", any_decision=True)
     )
-    _, note = run_agent("env_builder", "env_builder", task, env_tools(ep), recursion_limit=150)
+    _, note = run_agent("env_builder", "env_builder", task, env_tools(ep))
     attempts = state.get("attempts", {}).get("env_builder", 0) + 1
     return {"attempts": {"env_builder": attempts}, "agent_note": note, **consumed("gate_env_help")}
 

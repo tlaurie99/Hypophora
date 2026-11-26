@@ -25,8 +25,11 @@ import time
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
-from .costs import summarize
+from .budget import default_cap
+from .costs import BudgetExceeded, spend_line, summarize
 from .graph import build_graph
+from .llm import load_config
+from .notify import notify
 from .paths import CHECKPOINT_DB, ROOT
 
 
@@ -36,7 +39,28 @@ def _graph():
 
 
 def _cfg(episode: str) -> dict:
-    return {"configurable": {"thread_id": episode}, "recursion_limit": 200}
+    steps = int(load_config().get("limits", {}).get("graph_steps", 200))
+    return {"configurable": {"thread_id": episode}, "recursion_limit": steps}
+
+
+def _spend(graph, cfg) -> str:
+    v = graph.get_state(cfg).values
+    return spend_line(cfg["configurable"]["thread_id"], float(v.get("budget_usd") or default_cap()))
+
+
+def _alert_pending(graph, cfg, payload: dict) -> None:
+    """Phone alert: the graph is waiting on a human."""
+    kind = payload.get("type")
+    if kind == "gate":
+        gate = payload.get("gate", "gate")
+        title = "Budget cap reached" if gate == "gate_budget" else f"Waiting: {gate}"
+        msg = payload.get("question", "")[:160]
+    elif kind == "questions":
+        qs = payload.get("questions") or []
+        title, msg = "Agent has questions", f"{len(qs)} question(s). First: {(qs or [''])[0][:140]}"
+    else:
+        return
+    notify(f"{msg}\n{_spend(graph, cfg)}", title=title, priority="high", tags="raising_hand")
 
 
 def _prompt_human(payload: dict):
@@ -96,20 +120,31 @@ def _ask(payload: dict):
 def _drive(graph, cfg, first_input, interactive: bool):
     """Run until the graph ends or needs something the human can't give right now."""
     inp = first_input
+    last_input = time.time()
     try:
         while True:
-            graph.invoke(inp, cfg)
+            try:
+                graph.invoke(inp, cfg)
+            except BudgetExceeded as e:
+                # The agent was abandoned mid-run; re-running its node lands at gate_budget straight away.
+                print(f"\n[budget] {e}")
+                inp = None
+                continue
             snap = graph.get_state(cfg)
             if not snap.interrupts:
                 print("\nEpisode pipeline finished." if not snap.next else f"\nStopped before {snap.next}")
                 return
             payload = snap.interrupts[0].value
+            # alert unless the human answered moments ago and is evidently still at the terminal
+            if payload["type"] != "training_wait" and (not interactive or time.time() - last_input > 60):
+                _alert_pending(graph, cfg, payload)
             if not interactive and payload["type"] != "training_wait":
                 _print_pending(payload)
                 return
             answer = _ask(payload)
             if answer is None:
                 return
+            last_input = time.time()
             inp = Command(resume=answer)
     finally:
         print("\n" + summarize())
@@ -186,10 +221,15 @@ def watch(episode: str, poll_s: float, auto_diagnose: bool) -> None:
                 try:
                     graph.invoke(Command(resume="recheck"), cfg, interrupt_before=stop_before)
                     failures = 0
+                except BudgetExceeded as e:   # an LLM node hit the cap; next pass re-runs it into gate_budget
+                    _log(f"budget: {e}")
+                    continue
                 except Exception as e:     # review R5: one bad poll (tasklist, sqlite lock, Popen) must not end the night
                     failures += 1
                     _log(f"poll failed ({failures}/10): {type(e).__name__}: {e}")
                     if failures >= 10:
+                        notify(f"{episode}: watcher crashed after 10 failed polls: {type(e).__name__}: {e}"[:300],
+                               title="Watcher crashed", priority="urgent", tags="rotating_light")
                         raise
                     time.sleep(min(poll_s * failures, 900))
                     continue
@@ -203,10 +243,15 @@ def watch(episode: str, poll_s: float, auto_diagnose: bool) -> None:
                 try:     # resumable mid-pipeline step (e.g. poll_training after a failed poll); same backoff (review T2)
                     graph.invoke(None, cfg, interrupt_before=stop_before)
                     failures = 0
+                except BudgetExceeded as e:
+                    _log(f"budget: {e}")
+                    continue
                 except Exception as e:
                     failures += 1
                     _log(f"step failed ({failures}/10): {type(e).__name__}: {e}")
                     if failures >= 10:
+                        notify(f"{episode}: watcher crashed after 10 failed steps: {type(e).__name__}: {e}"[:300],
+                               title="Watcher crashed", priority="urgent", tags="rotating_light")
                         raise
                     time.sleep(min(poll_s * failures, 900))
                 continue
@@ -214,12 +259,19 @@ def watch(episode: str, poll_s: float, auto_diagnose: bool) -> None:
             snap = graph.get_state(cfg)
             if snap.interrupts:
                 _log("needs a human: " + json.dumps(snap.interrupts[0].value)[:600])
+                _alert_pending(graph, cfg, snap.interrupts[0].value)
             elif snap.next == ("diagnose",):
                 _log("anomaly detected: holding BEFORE the paid diagnosis. Run `resume` to diagnose it.")
+                notify(f"Training anomaly; holding before the paid diagnosis. Run `resume` to diagnose.\n"
+                       f"{_spend(graph, cfg)}", title="Training anomaly", priority="high", tags="warning")
             elif snap.next == ("storyteller",):
                 _log("training finished: holding BEFORE the paid storyteller. Run `resume` to continue.")
+                notify(f"Training finished; holding before the storyteller. Run `resume` to continue.\n"
+                       f"{_spend(graph, cfg)}", title="Training finished", priority="high", tags="white_check_mark")
             else:
                 _log("pipeline finished" if not snap.next else f"stopped before {snap.next}")
+                notify(("Pipeline finished." if not snap.next else f"Watcher stopped before {snap.next}.")
+                       + f"\n{_spend(graph, cfg)}", title="Watcher stopped", tags="stop_sign")
             while _trainers_running(episode):      # still keep the PC awake for runs already training
                 time.sleep(poll_s)
             _log("no trainer running; watcher exits")
@@ -269,8 +321,15 @@ def main():
     w.add_argument("--detach", action="store_true", help="run in the background (survives closing the terminal)")
     sub.add_parser("graph")
     sub.add_parser("costs")
+    nt = sub.add_parser("notify-test", help="send a test alert to your phone (needs NTFY_TOPIC in .env)")
+    nt.add_argument("--episode", default="us1549")
     args = ap.parse_args()
 
+    if args.cmd == "notify-test":
+        ok = notify(f"Test alert from the Can AI orchestrator.\n{spend_line(args.episode, default_cap())}",
+                    title="Can AI test", tags="bell")
+        print("sent" if ok else "NOT sent: set NTFY_TOPIC in .env (see orchestrator/notify.py)")
+        return
     if args.cmd == "graph":
         print(build_graph().get_graph().draw_mermaid())
         return

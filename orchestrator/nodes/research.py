@@ -59,7 +59,7 @@ def research_compile(state: EpisodeState) -> dict:
         f"Interview:\n{json.dumps(state.get('interview', []), indent=2)}\n"
         + feedback(state, "gate_scenario", any_decision=True)
     )
-    _, note = run_agent("research_compile", "research_compile", task, research_tools(ep), recursion_limit=120)
+    _, note = run_agent("research_compile", "research_compile", task, research_tools(ep))
     error, arts = check_outputs(state)
     if error:
         error += f". Agent's last note: {note[:500]}"

@@ -1,12 +1,20 @@
+# dot-files and dot-dirs (.env, .venv, .claude, .pytest_cache, ...)
+.*
+!.gitignore
+!.gitattributes
+
 # secrets
-.env
-.env.*
-.claude/settings.local.json
-# environments / caches
-.venv/
+*secrets*.json
+*.key
+*.pem
+
+# python caches / build output
 __pycache__/
-*.pyc
-.pytest_cache/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
 # training outputs and live orchestrator state
 runs/
 orchestrator/checkpoints.sqlite*
@@ -15,3 +23,29 @@ orchestrator/watch.pid
 orchestrator/cost_log.jsonl
 *.log
 *.pid
+*.bak
+
+# generated replays (re-export from runs/)
+tacview_exports/
+*.acmi
+
+# render outputs and live render ledger
+video_editor/us1549/render/clips/
+video_editor/us1549/render/frames/
+video_editor/us1549/render/flights/
+video_editor/us1549/render/fx/
+video_editor/us1549/render/cost_ledger.json
+*.mp4
+*.mov
+
+# 3D model binaries (third-party A320 from Sketchfab ~190 MB; goose from replay/make_goose.py)
+video_editor/plane_bodies/**/*.bin
+video_editor/plane_bodies/**/*.gltf
+video_editor/plane_bodies/**/*.glb
+video_editor/plane_bodies/**/textures/
+
+# OS / editor junk
+Thumbs.db
+desktop.ini
+*.tmp
+*~

@@ -34,6 +34,16 @@ nodes:                                 # all-Claude for Episode 1; compare costs
   storyteller: frontier
   video_planner: frontier
 
+limits:                                # runaway-spend guards for unattended runs
+  episode_budget_usd: 25               # LLM spend per episode before the graph stops at gate_budget (also aborts a running agent)
+  budget_raise_usd: 10                 # approving gate_budget with no number in the feedback raises the cap by this much
+  notify_every_usd: 5                  # phone alert each time episode spend crosses a multiple of this
+  graph_steps: 200                     # LangGraph recursion_limit for one start/resume/watch invocation
+  agent_steps:                         # recursion_limit inside one tool-using agent (~2 steps per LLM call + tool round)
+    default: 80
+    research_compile: 120
+    env_builder: 150
+
 training:
   max_concurrent_runs: 6               # 2026-11-22: all 6 cells launch at once (5 wait on the shared stages), so no overnight chaining is needed and a held anomaly cannot strand later cells. ~1 GB per run (1 BLAS thread/process), 31 GB RAM, 32 threads
   n_envs: 4

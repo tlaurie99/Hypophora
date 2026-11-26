@@ -8,9 +8,12 @@ research_questions ⇄ ask_human → research_compile → GATE scenario
   → storyteller → GATE story → video_planner → video_assemble → GATE final → END
 
 Rule: nodes with side effects never call interrupt(); gates and training_wait only interrupt.
+Exception: every LLM node is wrapped by budget.budgeted, which may stop at gate_budget BEFORE the node does
+anything (a read-only check), so replaying it on resume repeats nothing.
 """
 from langgraph.graph import END, START, StateGraph
 
+from .budget import budgeted
 from .gates import approved, ask_human, make_gate
 from .nodes.env import env_builder, env_smoke_test, route_after_smoke
 from .nodes import research as research_mod, reward as reward_mod
@@ -21,6 +24,11 @@ from .nodes.training import (apply_fix, diagnose, dismiss_anomalies, plan_runs, 
                              requeue_failed, route_training, training_wait)
 from .nodes.video import video_assemble, video_planner
 from .state import EpisodeState
+
+
+# Nodes that call the LLM (and so spend money). Each is checked against the episode budget.
+LLM_NODES = ("research_questions", "research_compile", "env_builder", "reward_designer", "diagnose",
+             "storyteller", "video_planner")
 
 
 def _branch(gate: str, yes: str, no: str, require: str | None = None):
@@ -70,6 +78,8 @@ def build_graph(checkpointer=None):
         "gate_final": make_gate("gate_final", ["edit_plan", "vo_script", "rough_cut_status"],
                                 "Record VO into vo/, edit in your NLE. Approve = episode done; reject = re-plan."),
     }
+    for name in LLM_NODES:
+        nodes[name] = budgeted(name, nodes[name])
     for name, fn in nodes.items():
         g.add_node(name, fn)
 

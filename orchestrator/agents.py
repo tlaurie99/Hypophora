@@ -8,7 +8,7 @@ import re
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.prebuilt import ToolNode, create_react_agent
 
-from .llm import get_llm
+from .llm import get_llm, load_config
 from .paths import PROMPTS
 
 DESIGN_DOC = PROMPTS.parent.parent / "autoBuild.md"
@@ -44,9 +44,16 @@ def _text(msg) -> str:
                    if isinstance(b, str) or (isinstance(b, dict) and b.get("type") == "text"))
 
 
-def run_agent(node: str, prompt_name: str, task: str, tools: list, recursion_limit: int = 80) -> tuple[bool, str]:
+def agent_steps(node: str) -> int:
+    """Step cap for one agent run, from limits.agent_steps in models.yaml (~2 steps per LLM call + tool round)."""
+    steps = load_config().get("limits", {}).get("agent_steps", {})
+    return int(steps.get(node, steps.get("default", 80)))
+
+
+def run_agent(node: str, prompt_name: str, task: str, tools: list, recursion_limit: int | None = None) -> tuple[bool, str]:
     """Returns (finished, final_text). finished=False when the agent ran out of steps or stopped
     early. Callers must still verify their deliverables exist."""
+    recursion_limit = recursion_limit or agent_steps(node)
     # checkpointer=False: don't inherit the episode checkpointer. A re-run node starts a fresh
     # conversation; replaying an old one breaks if tools/prompts changed (thinking blocks are
     # bound to the exact tools + history they were created with).

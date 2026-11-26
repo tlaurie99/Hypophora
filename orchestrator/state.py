@@ -31,3 +31,4 @@ class EpisodeState(TypedDict, total=False):
     attempts: Annotated[dict[str, int], merge_dicts]     # node -> retry count
     last_error: str                                      # set/cleared by producers, shown at the next gate
     agent_note: str                                      # last agent's final message (for error context)
+    budget_usd: float                                    # episode LLM spend cap; unset = limits.episode_budget_usd
