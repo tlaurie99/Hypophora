@@ -59,3 +59,14 @@ coverage.xml
 *.lcov
 dmypy.json
 ipython_config.py
+
+# private: episode research, design notes and prompts (kept locally, never published)
+/autoBuild.md
+/autoBuild.v1.md
+/Summary_episode_*.md
+/TRY_LIST.md
+/scenario/
+/orchestrator/prompts/
+/rl_utils/rewards/*_summary.md
+/video_editor/RENDERER_PLAN.md
+/video_editor/us1549/
