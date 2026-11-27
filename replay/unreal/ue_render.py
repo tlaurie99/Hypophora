@@ -31,8 +31,11 @@ FRAMES = PROJECT_DIR / "Saved" / "frames"
 LEVEL = "/Game/US1549/L_US1549"
 # max_fps caps the engine tick while rendering: Cesium streams in wall-clock time and MRQ would otherwise outrun it
 # prime: render the shot once cheaply (1 sample, frames to frames/_prime) to fill Cesium's disk cache, no encode
+# tiles: Cesium3DTileset properties applied at render time (no rebuild). SSE 8 = twice the detail of Cesium's 16; the
+# 256 MB default memory cache evicted refined tiles as fast as they loaded at SSE < 16 ("never refined")
 DEFAULTS = {"resolution": [1920, 1080], "temporal_samples": 8, "warmup_frames": 240, "format": "png", "max_fps": 12,
-            "prime": False}
+            "prime": False, "tiles": {"maximum_screen_space_error": 8.0, "maximum_cached_bytes": 1024 ** 3},
+            "tile_wait": {"target": 99.0, "step_s": 0.2, "max_total_s": 3600}}
 _keep: dict = {}
 
 
@@ -60,7 +63,42 @@ def encode(seq_name: str, fps: int, first_keep: int = 0) -> str | None:
     return str(out) if out.exists() else None
 
 
+# Tile wait. MRQ renders as fast as the GPU allows (t.MaxFPS is not honoured: a 1-sample pass ran 300 frames in 4 s
+# with Cesium at 44 % loaded), so Cesium, which streams in wall-clock time, falls behind the moving camera and frames
+# render with coarse or missing tiles. Before every engine tick, while any PIE tileset is below the target load
+# progress, sleep step_s: worker threads keep fetching/decoding, the next tick finishes them on the game thread.
+# Sim time does not advance while sleeping, so this only costs wall time; max_total_s bounds a load that never ends.
+def _tile_wait_tick(_dt):
+    tw = _keep["tile_wait"]
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
+    if world is None:
+        return
+    if tw.get("world") != world.get_path_name():
+        tw["world"] = world.get_path_name()
+        tw["tilesets"] = list(unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Cesium3DTileset))
+        status(tile_wait_world=tw["world"], tile_wait_tilesets=[t.get_path_name() for t in tw["tilesets"]])
+    try:
+        prog = min((t.get_editor_property("load_progress") for t in tw["tilesets"]), default=100.0)
+    except Exception as e:  # noqa: BLE001  (actors gone at PIE teardown)
+        tw["tilesets"] = []
+        status(tile_wait_error=repr(e))
+        return
+    tw["ticks"] += 1
+    tw["hist"][min(int(prog) // 10, 10)] += 1
+    if prog < tw["target"] and tw["waited"] < tw["max_total_s"]:
+        time.sleep(tw["step_s"])
+        tw["waited"] += tw["step_s"]
+        tw["waits"] += 1
+    if tw["ticks"] % 100 == 0:
+        tw.setdefault("trace", []).append([tw["ticks"], round(tw["waited"]), round(prog, 1)])
+        status(tile_wait={k: tw[k] for k in ("ticks", "waits", "waited", "hist", "trace")})
+
+
 def on_finished(executor, success):
+    if _keep.get("tick_handle") is not None:
+        unreal.unregister_slate_pre_tick_callback(_keep.pop("tick_handle"))
+        tw = _keep["tile_wait"]
+        status(tile_wait={k: tw.get(k) for k in ("ticks", "waits", "waited", "hist", "trace")})
     clips = [None if prime else encode(n, f, k) for n, f, k, prime in _keep["jobs"]]
     status(done=True, success=bool(success), clips=clips, finished=time.strftime("%Y-%m-%d %H:%M:%S"))
 
@@ -69,11 +107,21 @@ def main():
     req = dict(DEFAULTS)
     rp = PROJECT_DIR / "render_request.json"
     if rp.exists():
-        req.update(json.loads(rp.read_text(encoding="utf-8")))
+        user = json.loads(rp.read_text(encoding="utf-8"))
+        req.update(user, tiles=None if user.get("tiles", 0) is None else {**DEFAULTS["tiles"], **user.get("tiles", {})},
+                   tile_wait=None if user.get("tile_wait", 0) is None else {**DEFAULTS["tile_wait"], **user.get("tile_wait", {})})
     built = json.loads((PROJECT_DIR / "Saved" / "canai_build.json").read_text(encoding="utf-8"))
     keep_from = {s["path"]: int(s.get("keep_from", 0)) for s in built.get("sequences", [])}
+    focal = {s["path"]: float(s.get("focal_mm", 40.0)) for s in built.get("sequences", [])}
     if "sequences" not in req:
         req["sequences"] = list(keep_from)
+    # SSE is in screen pixels: a long lens magnifies distant tiles, so SSE 8 at 85 mm asks for the detail of SSE ~4 at
+    # 40 mm (which never finished loading, and the 2026-11-27 85 mm shore shot ran the machine out of memory). Scale it
+    # by focal/40 for the same world detail per pixel as the 40 mm chase shots. "sse_focal_scale": false turns it off.
+    if req["tiles"] and req.get("sse_focal_scale", True) and "maximum_screen_space_error" in req["tiles"]:
+        f = max(focal.get(p, 40.0) for p in req["sequences"])
+        if f > 40.0:
+            req["tiles"] = dict(req["tiles"], maximum_screen_space_error=req["tiles"]["maximum_screen_space_error"] * f / 40.0)
     status(started=time.strftime("%Y-%m-%d %H:%M:%S"), done=False, request=req)
     unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).load_level(LEVEL)
     mrq = unreal.get_editor_subsystem(unreal.MoviePipelineQueueSubsystem)
@@ -88,6 +136,9 @@ def main():
     for t in tilesets:
         if req.get("tile_stats"):
             t.set_editor_property("log_selection_stats", True)
+        for k, v in (req["tiles"] or {}).items():
+            if t.get_editor_property(k) != v:
+                t.set_editor_property(k, v)
         gref = t.get_editor_property("georeference")
         info.append({"label": t.get_actor_label(), "loc": str(t.get_actor_location()), "hidden": t.is_hidden_ed(),
                      "georeference": gref.get_actor_label() if gref else None,
@@ -143,6 +194,9 @@ def main():
         go.cinematic_quality_settings = True
         go.texture_streaming = unreal.MoviePipelineTextureStreamingMethod.DISABLED
         _keep["jobs"].append((name, fps, first_keep, req["prime"]))
+    if req["tile_wait"]:
+        _keep["tile_wait"] = dict(req["tile_wait"], ticks=0, waits=0, waited=0.0, hist=[0] * 11)
+        _keep["tick_handle"] = unreal.register_slate_pre_tick_callback(_tile_wait_tick)
     executor = mrq.render_queue_with_executor(unreal.MoviePipelinePIEExecutor)
     executor.on_executor_finished_delegate.add_callable(on_finished)
     _keep["executor"] = executor

@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from pathlib import Path
 
 from replay.unreal.make_project import EDITOR, PROJECT, PROJECT_DIR
 
+ROOT = Path(__file__).resolve().parents[2]  # repo root, for python -m
 BREAKAWAY = 0x01000000
 NEW_GROUP = 0x00000200
 
@@ -32,6 +34,13 @@ def launch(which: str) -> int:
     except OSError:
         p = subprocess.Popen(args, creationflags=NEW_GROUP, close_fds=True)
     print(f"editor pid {p.pid}: {' '.join(args)}")
+    # memory guard, detached like the editor so it outlives this shell (replay/unreal/mem_guard.py)
+    g = [sys.executable, "-m", "replay.unreal.mem_guard", str(p.pid)]
+    try:
+        gp = subprocess.Popen(g, creationflags=BREAKAWAY | NEW_GROUP | 0x08000000, close_fds=True, cwd=ROOT)  # + CREATE_NO_WINDOW
+    except OSError:
+        gp = subprocess.Popen(g, creationflags=NEW_GROUP | 0x08000000, close_fds=True, cwd=ROOT)
+    print(f"memory guard pid {gp.pid}")
     return p.pid
 
 

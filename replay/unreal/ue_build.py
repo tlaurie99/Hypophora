@@ -136,7 +136,8 @@ def setup_level():
             tiles.set_editor_property("url", f"https://tile.googleapis.com/v1/3dtiles/root.json?key={secrets['google_maps_key']}")
         tiles.set_editor_property("georeference", geo)
         tiles.set_editor_property("maximum_screen_space_error", 16.0)   # Cesium default: 4 and 8 asked ~3000 tiles for a river-level view and never refined
-        for k, v in (("maximum_simultaneous_tile_loads", 64), ("loading_descendant_limit", 64), ("forbid_holes", False), ("preload_siblings", False)):
+        for k, v in (("maximum_simultaneous_tile_loads", 64), ("loading_descendant_limit", 64), ("forbid_holes", False),
+                     ("preload_siblings", False), ("maximum_cached_bytes", 1024 ** 3)):
             try:  # stream harder (offline render); forbid_holes held refined tiles back until every sibling loaded
                 tiles.set_editor_property(k, v)
             except Exception as e:  # noqa: BLE001
@@ -164,7 +165,8 @@ def setup_level():
 # reflections or waves. A reflective plane just above it hides that; land and piers rise above it and cut the
 # shoreline naturally. Flat, so it is only valid near its centre (Earth curvature: 0.7 m drop at 3 km, 31 m at 20 km)
 # -> one plane per site, levelled to local up there.
-WATER_MAT = "/Game/US1549/M_RiverWater"
+WATER_MAT = "/Game/US1549/M_RiverWater_v2"  # v2: radial dithered fade so the square's edges never show (strike shot)
+WATER_FADE_M = (2000.0, 3900.0)  # full water inside, Google's own water outside; plane half-size is 4000 m
 WATER_NORMAL = "/Water/Textures/Normals/T_Water_TilingNormal_Waves_02"
 WATER = {"hudson": {"size_m": 8000.0, "above_tiles_m": 0.3}}
 
@@ -218,6 +220,24 @@ def water_material():
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
     spec = node(unreal.MaterialExpressionConstant, -300, -50, r=0.5)
     mel.connect_material_property(spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    # radial fade from the plane centre: opacity 1 inside WATER_FADE_M[0], 0 at [1]; masked + dithered, so the
+    # temporal samples average it into a soft blend into the tiles' water (v1: hard square edges seen from altitude)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("dither_opacity_mask", True)
+    op = node(unreal.MaterialExpressionObjectPositionWS, -1600, 600)
+    dist = node(unreal.MaterialExpressionDistance, -1400, 600)
+    mel.connect_material_expressions(wp, "", dist, "A")
+    mel.connect_material_expressions(op, "", dist, "B")
+    r0, r1 = (r * 100.0 for r in WATER_FADE_M)
+    sub = node(unreal.MaterialExpressionSubtract, -1200, 600, const_b=r0)
+    mel.connect_material_expressions(dist, "", sub, "A")
+    div = node(unreal.MaterialExpressionDivide, -1050, 600, const_b=r1 - r0)
+    mel.connect_material_expressions(sub, "", div, "A")
+    om = node(unreal.MaterialExpressionOneMinus, -900, 600)
+    mel.connect_material_expressions(div, "", om, "")
+    sat = node(unreal.MaterialExpressionSaturate, -750, 600)
+    mel.connect_material_expressions(om, "", sat, "")
+    mel.connect_material_property(sat, "", unreal.MaterialProperty.MP_OPACITY_MASK)
     mel.recompile_material(mat)
     unreal.EditorAssetLibrary.save_loaded_asset(mat)
     log(f"created {WATER_MAT}")
@@ -1062,7 +1082,17 @@ def build_sequence(fid: str, req: dict, roll_sign: float):
         rows = [r for r in rows if t_lo <= r["t_s"] <= w[1]]
         keep_from = sum(1 for r in rows if r["t_s"] < w[0])
     locs, rots, cams, camrots = [], [], [], []
-    ch = req["chase"]
+    # camera: "chase" (default; offset in the heading-smoothed yaw frame) or "fixed" (a world point at lon/lat/h_msl_m
+    # that pans to follow the plane, like a camera operator on the shore; aim low-passed by smooth_s).
+    # focal_mm / aperture override the lens; "tag" is appended to the sequence name so angles do not overwrite.
+    cam_cfg = dict(req.get("camera") or {"mode": "chase", **req["chase"]})
+    mode = cam_cfg.get("mode", "chase")
+    ch = cam_cfg if mode == "chase" else {"back_m": 0.0, "right_m": 0.0, "up_m": 0.0}
+    fixed = None
+    if mode == "fixed":
+        fixed = geo.transform_longitude_latitude_height_position_to_unreal(
+            unreal.Vector(cam_cfg["lon"], cam_cfg["lat"], cam_cfg["h_msl_m"] + off))
+    aim_s, a_s = None, 1.0 - math.exp(-1.0 / (fps * max(cam_cfg.get("smooth_s", 0.3), 1e-3)))
     yaw_s = None
     for r in rows:
         loc = geo.transform_longitude_latitude_height_position_to_unreal(
@@ -1074,12 +1104,19 @@ def build_sequence(fid: str, req: dict, roll_sign: float):
         yaw_s = r["ue_yaw"] if yaw_s is None else yaw_s + 0.08 * (r["ue_yaw"] - yaw_s)  # ~0.4 s smoothing at 30 fps
         frame = geo.transform_east_south_up_rotator_to_unreal(unreal.Rotator(roll=0, pitch=0, yaw=yaw_s), loc)
         f, rt, upv = frame.get_forward_vector(), frame.get_right_vector(), frame.get_up_vector()
-        cam = vadd(vadd(vadd(loc, vmul(f, -ch["back_m"] * 100)), vmul(rt, ch["right_m"] * 100)), vmul(upv, ch["up_m"] * 100))
+        aim = vadd(loc, vmul(f, cam_cfg.get("look_ahead_m", 0.0) * 100))  # look_ahead_m: aim past the plane (e.g. the flock)
+        if fixed is not None:
+            cam = fixed
+            aim_s = aim if aim_s is None else vadd(aim_s, vmul(vadd(aim, vmul(aim_s, -1.0)), a_s))
+            aim = aim_s
+        else:
+            cam = vadd(vadd(vadd(loc, vmul(f, -ch["back_m"] * 100)), vmul(rt, ch["right_m"] * 100)), vmul(upv, ch["up_m"] * 100))
         cams.append(cam)
-        aim = vadd(loc, vmul(f, ch.get("look_ahead_m", 0.0) * 100))  # look_ahead_m: aim past the plane (e.g. at the flock)
         camrots.append(unreal.MathLibrary.find_look_at_rotation(cam, aim))
     n = len(rows)
     name = f"LS_{fid}" + (f"_{int(w[0])}_{int(w[1])}".replace("-", "m") if w else "")  # no "-" in asset names
+    if cam_cfg.get("tag"):
+        name += "_" + "".join(c for c in str(cam_cfg["tag"]) if c.isalnum())
     path = f"{SEQ_DIR}/{name}"
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         unreal.EditorAssetLibrary.delete_asset(path)
@@ -1095,12 +1132,14 @@ def build_sequence(fid: str, req: dict, roll_sign: float):
     if req.get("fx", True):
         add_birds(seq, rows, fps, off)
         add_fx(seq, rows, fps, off, site)
-    cam = spawn(unreal.CineCameraActor, f"Chase_{fid}")
+    cam = spawn(unreal.CineCameraActor, f"Cam_{name}")
     cc = cam.get_cine_camera_component()
-    cc.set_editor_property("current_focal_length", 40.0)
-    cc.set_editor_property("current_aperture", 11.0)
+    cc.set_editor_property("current_focal_length", float(cam_cfg.get("focal_mm", 40.0)))
+    cc.set_editor_property("current_aperture", float(cam_cfg.get("aperture", 11.0)))
     fs = cc.get_editor_property("focus_settings")
-    fs.set_editor_property("manual_focus_distance", math.sqrt(ch["back_m"] ** 2 + ch["right_m"] ** 2 + ch["up_m"] ** 2) * 100)
+    kf = min(keep_from, n - 1)  # focus on the plane at the first kept frame
+    fdist = vadd(cams[kf], vmul(locs[kf], -1.0)).length() if fixed is not None else         math.sqrt(ch["back_m"] ** 2 + ch["right_m"] ** 2 + ch["up_m"] ** 2) * 100
+    fs.set_editor_property("manual_focus_distance", fdist)
     cc.set_editor_property("focus_settings", fs)
     cam_b = seq.add_possessable(cam)
     key_transform(cam_b, 0, range(n), cams, camrots)
@@ -1109,7 +1148,7 @@ def build_sequence(fid: str, req: dict, roll_sign: float):
     cut.set_camera_binding_id(seq.get_binding_id(cam_b) if hasattr(seq, "get_binding_id") else
                               unreal.MovieSceneSequenceExtensions.get_portable_binding_id(seq, seq, cam_b))
     unreal.EditorAssetLibrary.save_loaded_asset(seq)
-    log(f"sequence {path}: {n} frames @ {fps} fps, offset {off:.2f} m")
+    log(f"sequence {path}: {n} frames @ {fps} fps, offset {off:.2f} m, camera {mode} {cam_cfg}")
     k = min(keep_from + 150, n - 1)  # numbers behind the diagnostic frame
     llh_c = geo.transform_unreal_position_to_longitude_latitude_height(cams[k])
     fv = rots[k].get_forward_vector()
@@ -1117,7 +1156,7 @@ def build_sequence(fid: str, req: dict, roll_sign: float):
         f"pitch={rows[k]['pitch_deg']:.1f} hdg={rows[k]['heading_true_deg']:.1f} -> plane ue {locs[k]} rot {rots[k]} fwd {fv}; "
         f"cam ue {cams[k]} llh {llh_c} rot {camrots[k]}")
     return {"path": path, "frames": n, "keep_from": keep_from, "t0": rows[keep_from]["t_s"], "t1": rows[-1]["t_s"],
-            "rows": rows, "locs": locs, "rots": rots}
+            "focal_mm": float(cam_cfg.get("focal_mm", 40.0)), "rows": rows, "locs": locs, "rots": rots}
 
 
 def roll_check(built: dict) -> float | None:
@@ -1152,7 +1191,7 @@ def build_all():
         if chk < 0:
             roll_sign = -1.0
             b = build_sequence(fid, req, roll_sign)
-        out.append({k: b[k] for k in ("path", "frames", "keep_from", "t0", "t1")})
+        out.append({k: b[k] for k in ("path", "frames", "keep_from", "t0", "t1", "focal_mm")})
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
     save_status(sequences=out, roll_sign=roll_sign, level=LEVEL, done=True, finished=time.strftime("%Y-%m-%d %H:%M:%S"))
     log(f"DONE: {out}")
